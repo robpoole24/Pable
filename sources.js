@@ -466,8 +466,8 @@ const COIN_WORDS = /\b(coins?|denarius|denarii|penny|pennies|pfennig|solidus|dir
 
 async function metSearch(params) {
   const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${enc(v)}`).join('&');
-  const d = await getJSON(`${MET}/search?${qs}`);
-  return d.objectIDs || [];
+  const d = await getJSON(`${MET.replace('/v1', '/v1.1')}/search?${qs}&limit=60&offset=0`);
+  return d.objectIDs || d.objects || [];
 }
 async function metObjects(ids) {
   return (await pool(ids, 6, id => getJSON(`${MET}/objects/${id}`))).filter(Boolean);
@@ -498,7 +498,7 @@ const decades = (y, span) => { const out = []; for (let d = Math.floor((y - span
 
 // ── Nomisma.org: open numismatic hub (CC BY). Coins are found by the RULER or MINT who issued them,
 //    so a coin only appears when it was struck under someone actually in the story. ─────────────
-const NOMISMA = 'https://nomisma.org/sparql';
+const NOMISMA = 'https://nomisma.org/query';
 const NM_PREFIX = `PREFIX nmo: <http://nomisma.org/ontology#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 PREFIX foaf: <http://xmlns.com/foaf/0.1/>
@@ -630,7 +630,7 @@ async function coinsFor(ctx) {
 
 async function artFor(ctx) {
   const y = ctx.year;
-  return topic('art', `${ctx.key}|${y}`, async () => {
+  return topic('art', `v2|${ctx.key}|${y}`, async () => {
     const art = [];
     const push = (arr, max = 14) => { for (const a of arr) if (a.url && !art.some(x => x.url === a.url) && art.length < max) art.push(a); };
     const span = y < 1000 ? 75 : y < 1800 ? 40 : 15;
@@ -651,8 +651,9 @@ async function artFor(ctx) {
     if (ekey && y > 0) {
       try {
         const q = uniq([ctx.eventNames[0], ...ctx.peopleNames.slice(0, 2)]).map(s => `"${s}"`).join(' OR ');
-        const d = await getJSON(`https://api.europeana.eu/record/v2/search.json?wskey=${ekey}&query=${enc(q)}&qf=TYPE:IMAGE&reusability=open&media=true&thumbnail=true&rows=10`);
-        push((d.items || []).filter(it => it.edmPreview?.[0]).map(it => ({ url: it.edmPreview[0], caption: [it.title?.[0], it.year?.[0], it.dataProvider?.[0]].filter(Boolean).join(' · ').slice(0, 110),
+        const yr = `YEAR:[${y - span * 2} TO ${y + span * 2}]`;
+        const d = await getJSON(`https://api.europeana.eu/record/v2/search.json?wskey=${ekey}&query=${enc(q)}&qf=TYPE:IMAGE&qf=${enc(yr)}&reusability=open&media=true&thumbnail=true&rows=10`);
+        push((d.items || []).filter(it => it.edmPreview?.[0] && it.title?.[0] && !/^[-\s]*$/.test(it.title[0])).map(it => ({ url: it.edmPreview[0], caption: [it.title?.[0], it.year?.[0], it.dataProvider?.[0]].filter(Boolean).join(' · ').slice(0, 110),
           source: 'Europeana', link: it.guid || null, kind: 'art' })), 12);
       } catch (e) { note('europeana', e.message); }
     }
