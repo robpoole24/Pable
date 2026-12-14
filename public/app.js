@@ -165,6 +165,7 @@ async function loadTodayEvents() {
 
 // ─── EVENT LIST ───────────────────────────────────────────────────────
 function renderEventList() {
+  closeVideoModal();
   const content = document.getElementById('main-content');
   if (!content) return;
   if (!todayEvents.length) {
@@ -181,7 +182,7 @@ function renderEventList() {
       Newspapers · Chronicling America (LOC, 1770–1963)<br>
       Etymology · Merriam-Webster · Books · Open Library · Google Books · Gutenberg<br>
       Music · Open Opus · MusicBrainz · Internet Archive Audio<br>
-      Coins · Numista · OCRE (Roman) · Wikimedia Numismatic<br>
+      Coins · Nomisma · Wikimedia Commons · The Met · Numista<br>
       Inflation · FRED CPIAUCSL · Maps · OpenStreetMap · Leaflet
     </div>
   `;
@@ -243,6 +244,14 @@ function openEvent(ev, pushHistory = true) {
   // Split full article into paragraphs, take up to 6
   const paragraphs = fullText.split(/\n+/).filter(p=>p.trim().length>40).slice(0,6);
 
+  closeVideoModal();
+  const heroSrc = (ev.pages?.[0]?.originalimage?.source || ev.pages?.[0]?.thumbnail?.source || '').replace(/\/(\d+)px-/, (m, w) => `/${Math.max(+w, 640)}px-`);
+  const figure = heroSrc ? `
+        <figure class="event-figure">
+          <img src="${escH(toHttps(heroSrc))}" alt="${escH(title)}" loading="lazy" onerror="this.closest('figure').remove()"/>
+          <figcaption>${escH(title)} · Wikipedia</figcaption>
+        </figure>` : '';
+
   document.getElementById('main-content').innerHTML = `
     <div class="event-expanded">
       <div class="event-expanded-header">
@@ -251,25 +260,34 @@ function openEvent(ev, pushHistory = true) {
         <div class="event-expanded-title">${title}</div>
       </div>
       <button class="back-btn" id="back-btn">← All Events</button>
-      <div class="event-summary">
-        ${ev.curated?.context ? `<div class="curated-context">${ev.curated.context}</div>` : ''}
-        ${ev.infoboxMapUrl ? `
-          <div class="infobox-map-wrap">
-            <img src="${ev.infoboxMapUrl}" class="infobox-map" alt="Map of ${title}" loading="lazy"/>
-            <div class="infobox-map-caption">Map · Wikipedia</div>
-          </div>` : ''}
-        ${paragraphs.map(p=>`<p>${p}</p>`).join('')}
-        ${wikiUrl ? `<a class="wiki-link" href="${wikiUrl}" target="_blank">Full Wikipedia article →</a>` : ''}
-      </div>
-      <div class="seal-wrapper">
-        <div id="wax-seal" class="seal-img-wrap">
-          <img id="seal-img" src="wax_seal.png" alt="Wax Seal" class="seal-img"/>
+      <div class="event-layout no-rail" id="event-layout">
+        <aside class="video-rail" id="video-rail" aria-label="Videos about this event" hidden></aside>
+        <div class="event-main">
+          <div class="event-summary">
+            ${ev.curated?.context ? `<div class="curated-context">${ev.curated.context}</div>` : ''}
+            ${figure}
+            ${ev.infoboxMapUrl ? `
+              <div class="infobox-map-wrap">
+                <img src="${ev.infoboxMapUrl}" class="infobox-map" alt="Map of ${title}" loading="lazy"/>
+                <div class="infobox-map-caption">Map · Wikipedia</div>
+              </div>` : ''}
+            ${paragraphs.map(p=>`<p>${p}</p>`).join('')}
+            ${wikiUrl ? `<a class="wiki-link" href="${wikiUrl}" target="_blank" rel="noopener">Full Wikipedia article →</a>` : ''}
+          </div>
+          <div class="seal-wrapper">
+            <div id="wax-seal" class="seal-img-wrap">
+              <img id="seal-img" src="wax_seal.png" alt="Wax Seal" class="seal-img"/>
+            </div>
+            <div class="seal-label" id="seal-label">Break the Seal · Open the Goodies</div>
+          </div>
+          <div id="goodies-container"></div>
         </div>
-        <div class="seal-label" id="seal-label">Break the Seal · Open the Goodies</div>
       </div>
-      <div id="goodies-container"></div>
     </div>
   `;
+
+  // Videos are cached server-side, so the rail can fill in right away (before the seal is broken)
+  getGoodies(ev).then(g => { if (selectedEvent === ev || selectedEvent?._cacheIndex === ev._cacheIndex) renderVideoRail(g, ev); });
 
   document.getElementById('back-btn').addEventListener('click', () => {
     history.back(); // triggers popstate → renders event list
@@ -321,15 +339,7 @@ async function loadAllGoodies(ev) {
   const entities  = ev.entities || { people: [] };
 
   // Fetch pre-cached goodies — always ready, built at midnight server-side
-  const cacheIdx = ev._cacheIndex ?? null;
-  let cachedGoodies = ev.goodies || {};
-
-  if (cacheIdx !== null && !cachedGoodies._ready) {
-    try {
-      const gr = await fetch(`/api/goodies/${cacheIdx}`);
-      if (gr.ok) cachedGoodies = await gr.json();
-    } catch (e) { console.warn('Goodies fetch failed:', e.message); }
-  }
+  const cachedGoodies = await getGoodies(ev);
   ev = { ...ev, goodies: cachedGoodies };
 
   const keyword     = pageTitle || title.split(' ').slice(0,5).join(' ');
@@ -417,15 +427,7 @@ async function loadAllGoodies(ev) {
     fillSlot('g-coins','🪙','Coins of the Era',html, sourceList(g.coins));
   }
 
-  // 4. YouTube videos (cached) — swipeable carousels
-  const ytList = (g.youtubeVideos||[]).filter(v => v.why !== 'curated' || !curated.videos?.length);
-  if (ytList.length) {
-    fillSlot('g-yt-docs','🎬','Documentaries & Video', videoCarousel(ytList),'YouTube');
-  }
-  if (g.periodVideos?.length) {
-    fillSlot('g-yt-news','🍲','Life & Food of the Era',
-      `<p class="goodie-context">How people lived, cooked and ate around this time.</p>${videoCarousel(g.periodVideos)}`,'YouTube');
-  }
+  // 4. YouTube videos are shown in the right-hand video rail (renderVideoRail), not here.
 
   // 5. Archive video (cached)
   if (g.archiveVideo?.length) {
@@ -578,6 +580,90 @@ async function loadAllGoodies(ev) {
       <b>Debug error:</b> ${err.message}<br><pre>${(err.stack||'').substring(0,500)}</pre></div>`;
     console.error('loadAllGoodies crash:', err);
   }
+}
+
+// ─── GOODIES PREFETCH (shared by the video rail and the goodies grid) ──
+const goodiesCache = new Map();
+function getGoodies(ev) {
+  if (ev.goodies && ev.goodies._ready) return Promise.resolve(ev.goodies);
+  const idx = ev._cacheIndex ?? null;
+  if (idx === null) return Promise.resolve(ev.goodies || {});
+  if (!goodiesCache.has(idx)) {
+    goodiesCache.set(idx, fetch(`/api/goodies/${idx}`)
+      .then(r => r.ok ? r.json() : (ev.goodies || {}))
+      .catch(() => { goodiesCache.delete(idx); return ev.goodies || {}; }));
+  }
+  return goodiesCache.get(idx);
+}
+
+// ─── VIDEO RAIL + MODAL PLAYER ─────────────────────────────────────────
+// "Fun History" channels: entertaining, sometimes cheeky or salty — labelled so parents can decide.
+const FUN_CHANNELS = /weird history|history buffs|drunk history/i;
+const isFunChannel = v => FUN_CHANNELS.test(v.channel || '');
+const FUN_NOTE = 'Fun History: entertaining takes on the past. Some language may not be suitable for children.';
+let railVideos = [];
+let modalOpener = null;
+
+function renderVideoRail(g, ev) {
+  const rail = document.getElementById('video-rail');
+  const layout = document.getElementById('event-layout');
+  if (!rail || !layout) return;
+  const seen = new Set();
+  const hist = (g.youtubeVideos || []).map(v => ({ ...v, tag: '' }));
+  const life = (g.periodVideos || []).map(v => ({ ...v, tag: 'Life & Food of the Era' }));
+  railVideos = [...hist, ...life].filter(v => v.id && !seen.has(v.id) && seen.add(v.id)).slice(0, 16);
+  if (!railVideos.length) { rail.hidden = true; layout.classList.add('no-rail'); return; }
+  const anyFun = railVideos.some(isFunChannel);
+  rail.innerHTML = `
+    <div class="video-rail-head">▶ Videos</div>
+    <div class="video-rail-list" role="list">
+      ${railVideos.map((v, i) => `
+        <button class="rail-card" role="listitem" data-i="${i}" aria-label="Play video: ${escH(v.title)}, from ${escH(v.channel || 'YouTube')}">
+          <span class="rail-thumb"><img src="${escH(toHttps(v.thumb || `https://img.youtube.com/vi/${v.id}/mqdefault.jpg`))}" alt="" loading="lazy"/><span class="yt-play">▶</span></span>
+          <span class="rail-title">${escH((v.title || '').substring(0, 80))}</span>
+          <span class="rail-channel">${escH(v.channel || '')}${isFunChannel(v) ? ' <em class="fun-badge">Fun History</em>' : ''}${v.tag ? ` <em class="rail-tag">${escH(v.tag)}</em>` : ''}</span>
+        </button>`).join('')}
+    </div>
+    ${anyFun ? `<div class="fun-note">${escH(FUN_NOTE)}</div>` : ''}`;
+  rail.hidden = false;
+  layout.classList.remove('no-rail');
+  rail.querySelectorAll('.rail-card').forEach(b => b.addEventListener('click', () => openVideoModal(railVideos[+b.dataset.i], b)));
+}
+
+function openVideoModal(v, opener) {
+  closeVideoModal();
+  modalOpener = opener || null;
+  const m = document.createElement('div');
+  m.className = 'vmodal'; m.id = 'vmodal';
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', v.title || 'Video');
+  m.innerHTML = `
+    <div class="vmodal-box">
+      <button class="vmodal-x" id="vmodal-x" aria-label="Close video">✕</button>
+      <div class="vmodal-frame"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&rel=0&cc_load_policy=1&playsinline=1&hl=en"
+        title="${escH(v.title || 'YouTube video')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+      <div class="vmodal-meta">
+        <div class="vmodal-title">${escH(v.title || '')}</div>
+        <div class="vmodal-channel">${escH(v.channel || '')}${isFunChannel(v) ? ' <em class="fun-badge">Fun History</em>' : ''}
+          · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Watch on YouTube</a></div>
+        ${isFunChannel(v) ? `<div class="fun-note">${escH(FUN_NOTE)}</div>` : ''}
+      </div>
+    </div>`;
+  m.addEventListener('click', e => { if (e.target === m) closeVideoModal(); });
+  document.body.appendChild(m);
+  document.body.classList.add('modal-open');
+  document.getElementById('vmodal-x').addEventListener('click', closeVideoModal);
+  document.getElementById('vmodal-x').focus();
+  document.addEventListener('keydown', modalKeys);
+}
+function modalKeys(e) { if (e.key === 'Escape') closeVideoModal(); }
+function closeVideoModal() {
+  const m = document.getElementById('vmodal');
+  document.removeEventListener('keydown', modalKeys);
+  if (!m) return;
+  m.remove();                       // removing the iframe also stops playback
+  document.body.classList.remove('modal-open');
+  if (modalOpener && document.contains(modalOpener)) modalOpener.focus();
+  modalOpener = null;
 }
 
 // ─── HELPERS ──────────────────────────────────────────────────────────
