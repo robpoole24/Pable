@@ -521,11 +521,12 @@ async function nmQuery(q) {
   let lastErr;
   for (let i = 0; i < 3; i++) {
     try {
-      const d = await getJSON(`${NOMISMA}?query=${enc(NM_PREFIX + q)}&output=json`, { timeout: 25000, headers: { Accept: 'application/sparql-results+json' } });
+      const d = await getJSON(`${NOMISMA}?query=${enc(NM_PREFIX + q)}&output=json`, { timeout: 20000, headers: { Accept: 'application/sparql-results+json' } });
       return d.results?.bindings || [];
     } catch (e) {
       lastErr = e;
-      if (![429, 500, 502, 503, 504].includes(e.status)) throw e;
+      const slow = e.type === 'request-timeout' || /timeout/i.test(e.message || '');
+      if (!slow && ![429, 500, 502, 503, 504].includes(e.status)) throw e;
       await sleep(1500 * (i + 1));
     }
   }
@@ -574,7 +575,7 @@ async function nmAuthority(p) {
 // No ruler known? Coins struck at a mint in the event's place, in the event's years (tagged dates, not guesses)
 async function nomismaByMint(ctx) {
   const y = ctx.year, out = [];
-  if (!y) return out;
+  if (!y || y > 1500) return out;
   for (const place of (ctx.places || []).slice(0, 3)) {
     try {
       const n = sparqlStr(place).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -610,30 +611,44 @@ async function nomismaCoins(ctx) {
       const auth = await nmAuthority(p);
       ctx.debug?.push(`nomisma authority for ${p.name}: ${auth || 'none found'}`);
       if (!auth) continue;
-      const rows = await nmQuery(`SELECT ?coin ?label ?denom ?start ?end ?thumb ?coll WHERE {
+      // 1) this ruler's coin TYPES, nearest in time to the event first (a cheap query)
+      const trows = await nmQuery(`SELECT ?type ?label ?denom ?start ?end WHERE {
         ?type nmo:hasAuthority <${auth}> ; skos:prefLabel ?label .
         FILTER(lang(?label) = "en")
-        OPTIONAL { ?type nmo:hasDenomination/skos:prefLabel ?denom FILTER(lang(?denom) = "en") }
         OPTIONAL { ?type nmo:hasStartDate ?start } OPTIONAL { ?type nmo:hasEndDate ?end }
+        OPTIONAL { ?type nmo:hasDenomination/skos:prefLabel ?denom FILTER(lang(?denom) = "en") }
+      } LIMIT 800`);
+      const types = new Map();
+      for (const r of trows) {
+        const id = r.type.value; if (types.has(id)) continue;
+        const st = nmYear(r.start?.value), en = nmYear(r.end?.value);
+        let dist = 500;                                     // undated types rank last
+        if (st != null || en != null) { const a = st ?? en, b = en ?? st; dist = y < a ? a - y : y > b ? y - b : 0; }
+        types.set(id, { id, label: r.label.value, denom: r.denom?.value, dist });
+      }
+      const near = [...types.values()].filter(t => !y || t.dist <= 60).sort((a, b) => a.dist - b.dist).slice(0, 16);
+      ctx.debug?.push(`nomisma types for ${p.name}: ${types.size} (${near.length} within 60 years)`);
+      if (!near.length) continue;
+      // 2) a photographed specimen of each of those types — different types, not four copies of one
+      const crows = await nmQuery(`SELECT ?type ?coin ?thumb ?coll WHERE {
+        VALUES ?type { ${near.map(t => `<${t.id}>`).join(' ')} }
         ?coin nmo:hasTypeSeriesItem ?type .
         { ?coin foaf:thumbnail ?thumb } UNION { ?coin nmo:hasObverse/foaf:thumbnail ?thumb }
         OPTIONAL { ?coin nmo:hasCollection/skos:prefLabel ?coll FILTER(lang(?coll) = "en") }
-      } LIMIT 40`);
-      ctx.debug?.push(`nomisma rows for ${p.name}: ${rows.length}`);
-      for (const r of rows) {
-        const st = nmYear(r.start?.value), en = nmYear(r.end?.value);
-        // Keep only coins whose own date range sits near the event (when the coin is dated at all)
-        if (y > 0 && st != null && st > y + 40) continue;
-        if (y > 0 && (en ?? st) != null && (en ?? st) < y - 60) continue;
-        out.push({ url: r.thumb.value, caption: [p.name, r.denom?.value, r.label.value, r.coll?.value].filter(Boolean).join(' · ').slice(0, 120),
-          source: 'Nomisma', link: r.coin.value, kind: 'coin', _ruler: p.name });
+      } LIMIT 120`);
+      const byType = new Map();
+      for (const r of crows) if (!byType.has(r.type.value)) byType.set(r.type.value, r);
+      let n = 0;
+      for (const t of near) {
+        const r = byType.get(t.id); if (!r) continue;
+        out.push({ url: r.thumb.value, caption: [p.name, t.denom, t.label, r.coll?.value].filter(Boolean).join(' · ').slice(0, 120),
+          source: 'Nomisma', link: r.coin.value, kind: 'coin' });
+        if (++n >= 4) break;
       }
-    } catch (e) { note('nomisma', `${p.name}: ${e.message}`); }
+      ctx.debug?.push(`nomisma coins for ${p.name}: ${n}`);
+    } catch (e) { note('nomisma', `${p.name}: ${e.message}`); ctx.debug?.push(`nomisma error ${p.name}: ${e.message}`); }
   }
-  // spread across rulers instead of 10 coins of one
-  const per = {}; const spread = [];
-  for (const c of out) { per[c._ruler] = (per[c._ruler] || 0) + 1; if (per[c._ruler] <= 4) { const { _ruler, ...rest } = c; spread.push(rest); } }
-  return spread;
+  return out;
 }
 
 // ── Wikimedia Commons: coins filed under the ruler's own category ("Coins of Roger II of Sicily") ──
