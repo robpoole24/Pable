@@ -328,7 +328,8 @@ function nameScore(text, ctx) {
   const t = norm(text);
   let s = 0;
   for (const n of ctx.eventNames) { const k = norm(n); if (k.split(' ').length >= 2 || k.length >= 7) { if (has(t, k)) { s = Math.max(s, 10); } } }
-  for (const p of ctx.peopleNames) {
+  const peopleOK = !ctx.eventWords?.length || ctx.eventWords.some(w => has(t, w));
+  if (peopleOK) for (const p of ctx.peopleNames) {
     const k = norm(p);
     const words = k.split(' ');
     if (has(t, k)) s = Math.max(s, 7);
@@ -367,6 +368,13 @@ function descScore(desc, ctx) {
   return 0;
 }
 
+const PERIOD_VAGUE = new Set(['medieval', 'renaissance', 'baroque']);
+function periodFits(text, ctx) {
+  const n = ' ' + norm(text) + ' ';
+  const words = [...(ctx.period?.strong || []).filter(c => !PERIOD_VAGUE.has(c)), ...placeWords(ctx)];
+  return words.some(w => w && n.includes(' ' + w + ' '));
+}
+
 async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
   const direct = [], period = [];
@@ -378,7 +386,7 @@ async function catalogMatches(ctx) {
       if (ds) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description') }); continue; }
       if (ch.kind === 'food' || ch.kind === 'life') {
         const ps = periodScore(v.t + ' ' + (v.d || '').slice(0, 120), ctx);
-        if (ps >= 4) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
+        if (ps >= 4 && periodFits(v.t + ' ' + (v.d || '').slice(0, 120), ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
       }
     }
   }
@@ -435,6 +443,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
         if (videos.length >= 12) break;
         if (videos.some(x => x.id === v.id)) continue;
         if (nameScore(v.title + ' ' + (v.desc || ''), ctx) < 6) continue;      // must actually be about the event
+        if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) continue;     // one-minute clips
         if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
         if (v.views != null && v.views < minViews()) continue;                 // barely watched
         videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null });
@@ -532,6 +541,7 @@ async function nomismaCoins(ctx) {
   for (const p of ctx.rulers.slice(0, 3)) {
     try {
       const auth = await nmAuthority(p.name);
+      ctx.debug?.push(`nomisma authority for ${p.name}: ${auth || 'none found'}`);
       if (!auth) continue;
       const rows = await nmQuery(`SELECT ?coin ?label ?start ?end ?thumb ?coll WHERE {
         ?type nmo:hasAuthority <${auth}> ; skos:prefLabel ?label .
@@ -541,6 +551,7 @@ async function nomismaCoins(ctx) {
         { ?coin foaf:thumbnail ?thumb } UNION { ?coin nmo:hasObverse/foaf:thumbnail ?thumb }
         OPTIONAL { ?coin nmo:hasCollection/skos:prefLabel ?coll FILTER(lang(?coll) = "en") }
       } LIMIT 40`);
+      ctx.debug?.push(`nomisma rows for ${p.name}: ${rows.length}`);
       for (const r of rows) {
         const st = nmYear(r.start?.value), en = nmYear(r.end?.value);
         // Keep only coins whose own date range sits near the event (when the coin is dated at all)
@@ -605,23 +616,29 @@ function metPlaceOK(o, ctx) {
   const hay = norm([o.culture, o.country, o.region, o.subregion, o.locale, o.city, o.state, o.county, o.geographyType, o.title, o.objectName].join(' '));
   return words.some(w => has(hay, w));
 }
+function cultureWords(ctx) {
+  const out = [...(ctx.period?.strong || []), ...(ctx.period?.weak || [])].filter(c => !GENERIC_ERAS.has(c));
+  for (const p of ctx.places || []) for (const d of DEMONYMS[norm(p)] || []) out.push(d);
+  return uniq(out);
+}
 function metNamed(o, ctx) {
   const hay = norm([o.title, o.artistDisplayName, o.tags?.map(t => t.term).join(' ')].join(' '));
   return [...ctx.eventNames, ...ctx.peopleNames].some(n => { const k = norm(n); return k.length > 5 && has(hay, k); });
 }
 
-async function coinsFor(ctx) {
+async function coinsFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('coins', `v2|${ctx.key}|${y}`, async () => {
+  return topic('coins', `v3|${ctx.key}|${y}`, async () => {
     const coins = [];
-    const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) coins.push(c); };
+    let stage = ''; const counts = {};
+    const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
 
     // 0. Rulers in the story: Nomisma (type-by-issuer) then Wikimedia Commons ruler categories
-    try { push(await nomismaCoins(ctx)); } catch (e) { note('nomisma', e.message); }
-    if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
+    stage = 'nomisma'; try { push(await nomismaCoins(ctx)); } catch (e) { note('nomisma', e.message); }
+    stage = 'commons'; if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
 
     // 1. Smithsonian National Numismatic Collection — dated to the period
-    if (y > 0 && coins.length < 8) {
+    stage = 'smithsonian'; if (y > 0 && coins.length < 8) {
       const dates = decades(y, 20).join(' OR ');
       const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
       const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND date:(${dates})`;
@@ -634,19 +651,19 @@ async function coinsFor(ctx) {
     // 2. The Met — coins made within ~30 years, from the right place when known
     if (coins.length < 8) {
       try {
-        const tries = ctx.places.slice(0, 2).map(p => ({ geoLocation: p })); if (!tries.length) tries.push({});
+        stage = 'met'; const tries = [...ctx.rulers.slice(0, 2).map(p => ({ q: `${p.name} coin` })), ...ctx.places.slice(0, 2).map(p => ({ geoLocation: p })), ...cultureWords(ctx).slice(0, 2).map(w => ({ q: `${w} coin` }))]; if (!tries.length) tries.push({});
         for (const extra of tries) {
           if (coins.length >= 8) break;
           const ids = await metSearch({ q: 'coin', hasImages: 'true', dateBegin: y - 30, dateEnd: y + 30, ...extra });
           const objs = await metObjects(ids.slice(0, 18));
-          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && metPlaceOK(o, ctx)
+          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && (metPlaceOK(o, ctx) || metNamed(o, ctx))
             && (o.objectBeginDate == null || o.objectBeginDate <= y + 30) && (o.objectEndDate == null || o.objectEndDate >= y - 80)).map(o => metItem(o, 'coin')));
         }
       } catch (e) { note('met coins', e.message); }
     }
 
     // 3. Numista — only for rulers, and only coins dated to their time
-    const nkey = (process.env.NUMISTA_API_KEY || '').trim();
+    stage = 'numista'; const nkey = (process.env.NUMISTA_API_KEY || '').trim();
     if (nkey && coins.length < 8) {
       for (const p of ctx.rulers.slice(0, 2)) {
         try {
@@ -657,13 +674,14 @@ async function coinsFor(ctx) {
         } catch (e) { note('numista', e.message); }
       }
     }
+    ctx.debug?.push('coin stages: ' + JSON.stringify(counts));
     return coins;
-  });
+  }, { fresh: !!opts.fresh });
 }
 
-async function artFor(ctx) {
+async function artFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('art', `v2|${ctx.key}|${y}`, async () => {
+  return topic('art', `v3|${ctx.key}|${y}`, async () => {
     const art = [];
     const push = (arr, max = 14) => { for (const a of arr) if (a.url && !art.some(x => x.url === a.url) && art.length < max) art.push(a); };
     const span = y < 1000 ? 75 : y < 1800 ? 40 : 15;
@@ -699,12 +717,15 @@ async function artFor(ctx) {
       }
     } catch (e) { note('smithsonian art', e.message); }
     return art;
-  });
+  }, { fresh: !!opts.fresh });
 }
 
 // ═══════════════════════════════════════════════════════════════════════
 // Context for one event — what every source above works from
 // ═══════════════════════════════════════════════════════════════════════
+const EVENT_STOP = new Set(['battle', 'siege', 'treaty', 'party', 'wars', 'with', 'from', 'that', 'this', 'over', 'into', 'kingdom', 'empire',
+  'first', 'second', 'third', 'great', 'king', 'queen', 'declaration', 'signing', 'founding', 'death', 'birth', 'attack', 'invasion', 'revolt', 'rebellion',
+  'massacre', 'coronation', 'assassination', 'launch', 'opens', 'opening', 'ships', 'museum', 'tea']);
 function contextFor(ev) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const people = [...(ev.keyPeople || []), ...(ev.curated?.people || [])].map(p => ({ name: p.name, ruler: p.ruler ?? RULER.test(p.role || '') }));
@@ -717,6 +738,8 @@ function contextFor(ev) {
     rulers: people.filter(p => p.ruler),
     places: ev.places || [],
     period: ev.period || periodContext(parseInt(ev.year, 10) || 0, ev.text || ''),
+    // distinctive words of the event's own name — a video about a person must also mention one of these
+    eventWords: uniq(uniq([pageTitle, ...(ev.altNames || [])]).flatMap(n => norm(n).split(' ')).filter(w => w.length >= 4 && !EVENT_STOP.has(w))).slice(0, 8),
   };
 }
 

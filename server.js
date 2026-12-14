@@ -851,8 +851,12 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
   try {
     const sum = await apiFetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g,'_'))}`,
       { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational; robpoole24@gmail.com)' } }).catch(()=>null);
-    // Linked pages from the article's first links, like On This Day gives us
-    const links = await apiFetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=links&titles=${encodeURIComponent(title)}&gplnamespace=0&gpllimit=40&prop=pageprops|description|pageimages&ppprop=wikibase_item&pithumbsize=200`).catch(()=>null);
+    // Linked pages the way the live feed gives them: the pages named in the article's opening paragraph
+    const introRes = await apiFetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(title)}`).catch(()=>null);
+    const introText = (introRes?.query?.pages?.[0]?.extract || '').toLowerCase();
+    const linkRes = await apiFetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=links&pllimit=500&plnamespace=0&titles=${encodeURIComponent(title)}`).catch(()=>null);
+    const named = (linkRes?.query?.pages?.[0]?.links||[]).map(l=>l.title).filter(t => t.length > 3 && introText.includes(t.toLowerCase())).slice(0, 40);
+    const links = named.length ? await apiFetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&titles=${encodeURIComponent(named.join('|'))}&prop=pageprops|description|pageimages&ppprop=wikibase_item&pithumbsize=200`).catch(()=>null) : null;
     const pages = [{ title, wikibase_item: sum?.wikibase_item, description: sum?.description }]
       .concat((links?.query?.pages||[]).map(p => ({ title:p.title, normalizedtitle:p.title, wikibase_item:p.pageprops?.wikibase_item,
         description:p.description, thumbnail: p.thumbnail ? { source:p.thumbnail.source } : undefined })));
@@ -861,13 +865,15 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
     out.people = (extra.people||[]).map(p => `${p.name} (${p.born ?? '?'}–${p.died ?? '?'})${p.ruler?' ruler':''}`);
     out.altNames = extra.altNames; out.places = extra.places; out.period = extra.period;
     const ctx = sources.contextFor({ ...ev, keyPeople: extra.people, altNames: extra.altNames, places: extra.places, period: extra.period });
-    const coins = await sources.coinsFor(ctx);
-    out.coins = { count: coins.length, bySource: coins.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), sample: coins.slice(0,4).map(c=>c.caption) };
+    ctx.debug = [];
+    const coins = await sources.coinsFor(ctx, { fresh: true });
+    out.coins = { count: coins.length, bySource: coins.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), trail: ctx.debug, sample: coins.slice(0,6).map(c=>c.caption) };
+    delete ctx.debug;
     const mus = await music.musicFor(ev, ctx, { noVideos: req.query.yt !== '1' }).catch(e => ({ error: e.message }));
     out.music = mus.error ? mus : { label: mus.label, region: mus.region,
       composers: (mus.composers||[]).map(c => `${c.name} (${c.born}–${c.died ?? ''})${c.recording ? ' ♪ ' + c.recording.title : ''}`),
       recordings: (mus.recordings||[]).map(r => `${r.title} — ${r.source}`), videos: (mus.videos||[]).map(v => `${v.title} — ${v.channel} [${v.style}]`) };
-    const art = await sources.artFor(ctx);
+    const art = await sources.artFor(ctx, { fresh: true });
     out.art = { count: art.length, bySource: art.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), sample: art.slice(0,4).map(c=>c.caption) };
     if (req.query.yt === '1') {
       const yt = await sources.youtubeFor(ctx, { fresh: true });
