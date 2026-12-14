@@ -129,7 +129,7 @@ async function peopleFromPages(pages, eventYear) {
     const name = p.normalizedtitle || p.titles?.normalized || String(p.title || '').replace(/_/g, ' ');
     out.push({ name, role: p.description || '', extract: (p.extract || '').slice(0, 400),
       thumbnail: p.thumbnail?.source || null, url: p.content_urls?.desktop?.page || null,
-      born: life.born, died: life.died, ruler: RULER.test(p.description || ''), confirmed: true });
+      born: life.born, died: life.died, ruler: RULER.test(p.description || ''), confirmed: true, qid: q });
   }
   return out.slice(0, 6);
 }
@@ -197,7 +197,7 @@ async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
-  return topic('enrich', `${key}|${year}`, async () => {
+  return topic('enrich', `v2|${key}|${year}`, async () => {
     const [people, altNames, places] = await Promise.all([
       peopleFromPages(ev.pages || [], year),
       altNamesFor(pageTitle),
@@ -505,7 +505,7 @@ async function siSearch(q, rows = 12) {
   const d = await getJSON(`https://api.si.edu/openaccess/api/v1.0/search?q=${enc(q)}&rows=${rows}&api_key=${key}`);
   return d.response?.rows || [];
 }
-const decades = (y, span) => { const out = []; for (let d = Math.floor((y - span) / 10) * 10; d <= y + span; d += 10) if (d > 0) out.push(`"${d}s"`); return out; };
+const decades = (y, span) => { const out = []; for (let d = Math.floor((y - span) / 10) * 10; d <= y + span; d += 10) if (d > 0) out.push(`date:${d}s`); return out; };
 
 // ── Nomisma.org: open numismatic hub (CC BY). Coins are found by the RULER or MINT who issued them,
 //    so a coin only appears when it was struck under someone actually in the story. ─────────────
@@ -518,18 +518,41 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 `;
 async function nmQuery(q) {
-  const d = await getJSON(`${NOMISMA}?query=${enc(NM_PREFIX + q)}&output=json`, { timeout: 25000, headers: { Accept: 'application/sparql-results+json' } });
-  return d.results?.bindings || [];
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const d = await getJSON(`${NOMISMA}?query=${enc(NM_PREFIX + q)}&output=json`, { timeout: 25000, headers: { Accept: 'application/sparql-results+json' } });
+      return d.results?.bindings || [];
+    } catch (e) {
+      lastErr = e;
+      if (![429, 500, 502, 503, 504].includes(e.status)) throw e;
+      await sleep(1500 * (i + 1));
+    }
+  }
+  throw lastErr;
 }
 const sparqlStr = (t) => String(t).toLowerCase().replace(/["\\\n\r]/g, ' ').trim();
 const nmYear = (v) => { const m = String(v || '').match(/^(-?)0*(\d{1,4})/); return m ? (m[1] ? -1 : 1) * parseInt(m[2], 10) : null; };
 
-// "Roger II of Sicily" → the Nomisma id for that person, matched on English label (full name, then base name)
-async function nmAuthority(name) {
+// A person in the story → the Nomisma id for that same person.
+// 1) Nomisma links its people to Wikidata / DBpedia, so match on those (no name guessing)
+// 2) otherwise an exact English label, or a label that begins with a multi-word base name
+//    ("Roger II (494-548/1101-1154)"). A name is never cut down to one word ("Constantine").
+async function nmAuthority(p) {
+  const name = String(p.name || '');
   const full = sparqlStr(name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   const base = full.split(/\s+(?:of|the|de|von|van|da|di)\s+/)[0].trim();
-  const cands = uniq([full, base]).filter(c => c.length > 3);
-  const hit = await topic('nm-auth2', name, async () => {
+  const cands = uniq([full, base.includes(' ') ? base : null]).filter(c => c && c.length > 3);
+  const hit = await topic('nm-auth3', `${p.qid || ''}|${name}`, async () => {
+    const ends = [];
+    if (/^Q\d+$/.test(p.qid || '')) ends.push(`/${p.qid}`);
+    const slug = name.trim().replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_.,'()-]/gu, '');
+    if (slug.length > 3) ends.push(`/${slug}`);
+    if (ends.length) {
+      const rows = await nmQuery(`SELECT ?a WHERE { ?a skos:closeMatch|skos:exactMatch ?m .
+        FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/") && (${ends.map(e => `STRENDS(str(?m), "${e.replace(/["\\]/g, '')}")`).join(' || ')})) } LIMIT 3`);
+      if (rows.length) return [rows[0].a.value];
+    }
     for (const n of cands) {
       const rows = await nmQuery(`SELECT ?a WHERE { ?a skos:prefLabel ?label .
         FILTER(lang(?label) = "en" && lcase(str(?label)) = "${n}")
@@ -537,7 +560,7 @@ async function nmAuthority(name) {
       if (rows.length) return [rows[0].a.value];
     }
     const n = cands[cands.length - 1];
-    if (n && n.split(' ').length >= 2) {      // "Roger II, King of Sicily" — but never "Henry I" matching "Henry II"
+    if (n && n.split(' ').length >= 2) {
       const rows = await nmQuery(`SELECT ?a WHERE { ?a skos:prefLabel ?label .
         FILTER(lang(?label) = "en" && REGEX(lcase(str(?label)), "^${n}([ ,(]|$)"))
         FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/")) } LIMIT 3`);
@@ -584,12 +607,13 @@ async function nomismaCoins(ctx) {
   const y = ctx.year;
   for (const p of ctx.rulers.slice(0, 3)) {
     try {
-      const auth = await nmAuthority(p.name);
+      const auth = await nmAuthority(p);
       ctx.debug?.push(`nomisma authority for ${p.name}: ${auth || 'none found'}`);
       if (!auth) continue;
-      const rows = await nmQuery(`SELECT ?coin ?label ?start ?end ?thumb ?coll WHERE {
+      const rows = await nmQuery(`SELECT ?coin ?label ?denom ?start ?end ?thumb ?coll WHERE {
         ?type nmo:hasAuthority <${auth}> ; skos:prefLabel ?label .
         FILTER(lang(?label) = "en")
+        OPTIONAL { ?type nmo:hasDenomination/skos:prefLabel ?denom FILTER(lang(?denom) = "en") }
         OPTIONAL { ?type nmo:hasStartDate ?start } OPTIONAL { ?type nmo:hasEndDate ?end }
         ?coin nmo:hasTypeSeriesItem ?type .
         { ?coin foaf:thumbnail ?thumb } UNION { ?coin nmo:hasObverse/foaf:thumbnail ?thumb }
@@ -601,7 +625,7 @@ async function nomismaCoins(ctx) {
         // Keep only coins whose own date range sits near the event (when the coin is dated at all)
         if (y > 0 && st != null && st > y + 40) continue;
         if (y > 0 && (en ?? st) != null && (en ?? st) < y - 60) continue;
-        out.push({ url: r.thumb.value, caption: [r.label.value, r.coll?.value].filter(Boolean).join(' · ').slice(0, 110),
+        out.push({ url: r.thumb.value, caption: [p.name, r.denom?.value, r.label.value, r.coll?.value].filter(Boolean).join(' · ').slice(0, 120),
           source: 'Nomisma', link: r.coin.value, kind: 'coin', _ruler: p.name });
       }
     } catch (e) { note('nomisma', `${p.name}: ${e.message}`); }
@@ -685,7 +709,7 @@ async function coinsFor(ctx, opts = {}) {
     stage = 'smithsonian'; if (y > 0 && coins.length < 8) {
       const dates = decades(y, 20).join(' OR ');
       const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
-      const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND date:(${dates})`;
+      const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND (${dates})`;
       try {
         if (placeQ) push(siItems(await siSearch(`${base} AND (${placeQ})`), 'coin'));
         if (coins.length < 4) push(siItems(await siSearch(base), 'coin'));
@@ -772,7 +796,7 @@ const EVENT_STOP = new Set(['battle', 'siege', 'treaty', 'party', 'wars', 'with'
   'massacre', 'coronation', 'assassination', 'launch', 'opens', 'opening', 'ships', 'museum', 'tea']);
 function contextFor(ev) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
-  const people = [...(ev.keyPeople || []), ...(ev.curated?.people || [])].map(p => ({ name: p.name, ruler: p.ruler ?? RULER.test(p.role || '') }));
+  const people = [...(ev.keyPeople || []), ...(ev.curated?.people || [])].map(p => ({ name: p.name, ruler: p.ruler ?? RULER.test(p.role || ''), qid: p.qid }));
   const peopleNames = uniq(people.map(p => p.name)).slice(0, 5);
   return {
     key: pageTitle || String(ev.text || '').slice(0, 80),
