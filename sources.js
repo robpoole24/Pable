@@ -211,6 +211,7 @@ async function enrich(ev, fullText) {
 // YOUTUBE
 // ═══════════════════════════════════════════════════════════════════════
 class QuotaError extends Error {}
+const num = (v) => (v == null || v === '') ? null : (parseInt(v, 10) || 0);
 const YT = 'https://www.googleapis.com/youtube/v3';
 const ytKey = () => (process.env.YOUTUBE_API_KEY || '').trim();
 const ytBudget = () => parseInt(process.env.YT_DAILY_BUDGET || '8000', 10);
@@ -244,11 +245,17 @@ async function yt(path, params, units) {
 // Trusted channels. "food"/"life" channels are matched on the period, the rest on names.
 // Override in Railway with PABLE_YT_CHANNELS="@Handle:food,@Other,..."
 const DEFAULT_CHANNELS = [
-  '@TastingHistory:food', '@Townsends:food',
+  // food & daily life: matched on the period, not on names
+  '@TastingHistory:food', '@Townsends:food', '@WeirdHistoryFood:food', '@HistoryinaGlass:food', '@ATasteofHistory:food',
+  // documentary / explainer channels: matched on event names and people
   '@KingsandGenerals', '@HistoriaCivilis', '@EpicHistoryTV', '@OverSimplified', '@ExtraHistory',
   '@HistoryMatters', '@TheArmchairHistorian', '@SimpleHistory', '@InvictaHistory', '@BazBattles',
   '@TheGreatWar', '@WorldWarTwo', '@fallofcivilizationspodcast', '@ToldinStone', '@Sandrhoman',
   '@TimelineWorldHistoryDocumentaries', '@TheHistoryGuyChannel', '@VoicesofthePast',
+  '@WeirdHistory', '@AbsoluteHistory', '@HISTORY', '@HistoryHit', '@MarkFeltonProductions',
+  '@Lindybeige', '@RealTimeHistory', '@Biographics', '@SmithsonianChannel',
+  // movie-vs-reality channels: the event is usually named in the description, not the title
+  '@HistoryBuffs:commentary', '@DrunkHistory:commentary',
 ];
 function channelList() {
   const raw = (process.env.PABLE_YT_CHANNELS || '').trim();
@@ -281,11 +288,12 @@ function refreshCatalogs(force = false) {
       if (!force && cur && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
       try {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);
-        if (!ch) {
-          const d = await yt('channels', { part: 'snippet,contentDetails', forHandle: c.handle }, 1);
+        if (!ch || ch.subs === undefined) {
+          const d = await yt('channels', { part: 'snippet,contentDetails,statistics', forHandle: c.handle }, 1);
           const it = d.items?.[0];
           if (!it) { note('youtube channels', `${c.handle} not found — check the handle`); report.push(`${c.handle}: not found`); continue; }
-          ch = { id: it.id, title: it.snippet?.title, uploads: it.contentDetails?.relatedPlaylists?.uploads };
+          ch = { id: it.id, title: it.snippet?.title, uploads: it.contentDetails?.relatedPlaylists?.uploads,
+            subs: it.statistics?.hiddenSubscriberCount ? null : num(it.statistics?.subscriberCount), views: num(it.statistics?.viewCount) };
           await rset(`pable:yt:chan:${c.handle.toLowerCase()}`, ch, 120 * 86400);
         }
         const videos = []; let page = '';
@@ -295,11 +303,11 @@ function refreshCatalogs(force = false) {
             const s = it.snippet || {};
             const id = s.resourceId?.videoId;
             if (!id || /^(private|deleted) video$/i.test(s.title || '')) continue;
-            videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, 300) });
+            videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, 400) });
           }
           page = d.nextPageToken; if (!page) break;
         }
-        await rset(k, { handle: c.handle, title: ch.title, at: Date.now(), videos }, 30 * 86400);
+        await rset(k, { handle: c.handle, title: ch.title, subs: ch.subs ?? null, views: ch.views ?? null, at: Date.now(), videos }, 30 * 86400);
         report.push(`${c.handle}: ${videos.length}`);
       } catch (e) {
         report.push(`${c.handle}: ${e.message}`);
@@ -346,7 +354,16 @@ function periodScore(text, ctx) {
   return s;
 }
 
-const fromCatalog = (v, ch, why) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why });
+const fromCatalog = (v, ch, why) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null });
+
+// Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
+// This is what finds "History Buffs: Braveheart" for the Battle of Stirling Bridge.
+function descScore(desc, ctx) {
+  if (!desc) return 0;
+  const t = norm(desc);
+  for (const n of ctx.eventNames) { const k = norm(n); if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) return 5; }
+  return 0;
+}
 
 async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
@@ -354,25 +371,52 @@ async function catalogMatches(ctx) {
   for (const ch of cats) {
     for (const v of ch.videos || []) {
       const ns = nameScore(v.t, ctx);
-      if (ns >= 6) { direct.push({ s: ns + 1, v: fromCatalog(v, ch, 'name') }); continue; }
+      if (ns >= 6) { direct.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name') }); continue; }
+      const ds = descScore(v.d, ctx);
+      if (ds) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description') }); continue; }
       if (ch.kind === 'food' || ch.kind === 'life') {
         const ps = periodScore(v.t + ' ' + (v.d || '').slice(0, 120), ctx);
-        if (ps >= 4) period.push({ s: ps, v: fromCatalog(v, ch, 'period') });
+        if (ps >= 4) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
       }
     }
   }
-  const top = (a, n) => a.sort((x, y) => y.s - x.s).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
+  const top = (a, n) => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs)).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
   return { direct: top(direct, 8), period: top(period, 6) };
 }
 
+// Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
+const minSubs  = () => parseInt(process.env.YT_MIN_SUBS  || '25000', 10);
+const minViews = () => parseInt(process.env.YT_MIN_VIEWS || '3000', 10);
+async function ytStats(videoIds, channelIds) {
+  const views = {}, subs = {};
+  const vids = uniq(videoIds), chans = uniq(channelIds);
+  if (vids.length) {
+    const d = await yt('videos', { part: 'statistics', id: vids.join(','), maxResults: 50 }, 1);
+    for (const it of d.items || []) views[it.id] = num(it.statistics?.viewCount);
+  }
+  const need = [];
+  for (const c of chans) { const hit = await rget(`pable:yt:chstat:${c}`); if (hit) subs[c] = hit.subs; else need.push(c); }
+  if (need.length) {
+    const d = await yt('channels', { part: 'statistics', id: need.join(','), maxResults: 50 }, 1);
+    for (const it of d.items || []) {
+      const v = it.statistics?.hiddenSubscriberCount ? null : num(it.statistics?.subscriberCount);
+      subs[it.id] = v; await rset(`pable:yt:chstat:${it.id}`, { subs: v }, 30 * 86400);
+    }
+  }
+  return { views, subs };
+}
+
 async function ytSearch(q, ctx) {
-  const k = `pable:yt:q:${norm(q).slice(0, 150)}`;
+  const k = `pable:yt:q2:${norm(q).slice(0, 150)}`;
   const hit = await rget(k);
   if (hit) return hit;
   const d = await yt('search', { part: 'snippet', q, type: 'video', videoEmbeddable: 'true', maxResults: 15,
     relevanceLanguage: 'en', safeSearch: 'strict' }, 100);
-  const items = (d.items || []).map(it => ({ id: it.id?.videoId, title: decode(it.snippet?.title), channel: it.snippet?.channelTitle,
-    thumb: it.snippet?.thumbnails?.medium?.url || '', desc: decode(it.snippet?.description || '').slice(0, 200) })).filter(v => v.id);
+  const raw = (d.items || []).filter(it => it.id?.videoId);
+  const st = await ytStats(raw.map(it => it.id.videoId), raw.map(it => it.snippet?.channelId));
+  const items = raw.map(it => ({ id: it.id.videoId, title: decode(it.snippet?.title), channel: it.snippet?.channelTitle,
+    thumb: it.snippet?.thumbnails?.medium?.url || '', desc: decode(it.snippet?.description || '').slice(0, 200),
+    subs: st.subs[it.snippet?.channelId] ?? null, views: st.views[it.id.videoId] ?? null }));
   await rset(k, items, (items.length ? TOPIC_DAYS : 7) * 86400);
   return items;
 }
@@ -389,7 +433,9 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
         if (videos.length >= 12) break;
         if (videos.some(x => x.id === v.id)) continue;
         if (nameScore(v.title + ' ' + (v.desc || ''), ctx) < 6) continue;      // must actually be about the event
-        videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search' });
+        if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
+        if (v.views != null && v.views < minViews()) continue;                 // barely watched
+        videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null });
       }
     };
     const q1 = ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
@@ -404,7 +450,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v1:yt:${norm(ctx.key).slice(0, 120)}`;
+  const k = `pable:topic:v2:yt:${norm(ctx.key).slice(0, 120)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -450,14 +496,99 @@ async function siSearch(q, rows = 12) {
 }
 const decades = (y, span) => { const out = []; for (let d = Math.floor((y - span) / 10) * 10; d <= y + span; d += 10) if (d > 0) out.push(`"${d}s"`); return out; };
 
+// ── Nomisma.org: open numismatic hub (CC BY). Coins are found by the RULER or MINT who issued them,
+//    so a coin only appears when it was struck under someone actually in the story. ─────────────
+const NOMISMA = 'https://nomisma.org/sparql';
+const NM_PREFIX = `PREFIX nmo: <http://nomisma.org/ontology#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX foaf: <http://xmlns.com/foaf/0.1/>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+`;
+async function nmQuery(q) {
+  const d = await getJSON(`${NOMISMA}?query=${enc(NM_PREFIX + q)}&output=json`, { timeout: 25000, headers: { Accept: 'application/sparql-results+json' } });
+  return d.results?.bindings || [];
+}
+const sparqlStr = (t) => String(t).toLowerCase().replace(/["\\\n\r]/g, ' ').trim();
+const nmYear = (v) => { const m = String(v || '').match(/^(-?)0*(\d{1,4})/); return m ? (m[1] ? -1 : 1) * parseInt(m[2], 10) : null; };
+
+// "Roger II of Sicily" → the Nomisma id for that person/dynasty, matched on the exact English label
+async function nmAuthority(name) {
+  return topic('nm-auth', name, async () => {
+    const n = sparqlStr(name);
+    const rows = await nmQuery(`SELECT ?a ?label WHERE { ?a skos:prefLabel ?label .
+      FILTER(lang(?label) = "en" && lcase(str(?label)) = "${n}")
+      FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/")) } LIMIT 3`);
+    return rows.map(r => r.a.value).slice(0, 1);
+  }, { days: 120 }).then(a => a?.[0] || null);
+}
+
+async function nomismaCoins(ctx) {
+  const out = [];
+  const y = ctx.year;
+  for (const p of ctx.rulers.slice(0, 3)) {
+    try {
+      const auth = await nmAuthority(p.name);
+      if (!auth) continue;
+      const rows = await nmQuery(`SELECT ?coin ?label ?start ?end ?thumb ?coll WHERE {
+        ?type nmo:hasAuthority <${auth}> ; skos:prefLabel ?label .
+        FILTER(lang(?label) = "en")
+        OPTIONAL { ?type nmo:hasStartDate ?start } OPTIONAL { ?type nmo:hasEndDate ?end }
+        ?coin nmo:hasTypeSeriesItem ?type .
+        { ?coin foaf:thumbnail ?thumb } UNION { ?coin nmo:hasObverse/foaf:thumbnail ?thumb }
+        OPTIONAL { ?coin nmo:hasCollection/skos:prefLabel ?coll FILTER(lang(?coll) = "en") }
+      } LIMIT 40`);
+      for (const r of rows) {
+        const st = nmYear(r.start?.value), en = nmYear(r.end?.value);
+        // Keep only coins whose own date range sits near the event (when the coin is dated at all)
+        if (y > 0 && st != null && st > y + 40) continue;
+        if (y > 0 && (en ?? st) != null && (en ?? st) < y - 60) continue;
+        out.push({ url: r.thumb.value, caption: [r.label.value, r.coll?.value].filter(Boolean).join(' · ').slice(0, 110),
+          source: 'Nomisma', link: r.coin.value, kind: 'coin', _ruler: p.name });
+      }
+    } catch (e) { note('nomisma', `${p.name}: ${e.message}`); }
+  }
+  // spread across rulers instead of 10 coins of one
+  const per = {}; const spread = [];
+  for (const c of out) { per[c._ruler] = (per[c._ruler] || 0) + 1; if (per[c._ruler] <= 4) { const { _ruler, ...rest } = c; spread.push(rest); } }
+  return spread;
+}
+
+// ── Wikimedia Commons: coins filed under the ruler's own category ("Coins of Roger II of Sicily") ──
+async function commonsCoins(ctx) {
+  const out = [];
+  for (const p of ctx.rulers.slice(0, 2)) {
+    try {
+      const cats = [`Coins of ${p.name}`, `Coins of the reign of ${p.name}`, `${p.name} coins`];
+      for (const cat of cats) {
+        if (out.length >= 6) break;
+        const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=categorymembers&gcmtitle=${enc('Category:' + cat)}&gcmtype=file&gcmlimit=12&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=360`);
+        for (const pg of d.query?.pages || []) {
+          const ii = pg.imageinfo?.[0];
+          if (!ii?.thumburl || /\.(svg|pdf|tiff?)$/i.test(ii.url || '')) continue;
+          const t = String(pg.title || '').replace(/^File:/, '').replace(/\.\w+$/, '');
+          out.push({ url: ii.thumburl, caption: t.slice(0, 110), source: 'Wikimedia Commons',
+            link: ii.descriptionurl || null, kind: 'coin' });
+        }
+      }
+    } catch (e) { note('commons coins', `${p.name}: ${e.message}`); }
+  }
+  return out;
+}
+
 async function coinsFor(ctx) {
   const y = ctx.year;
-  return topic('coins', `${ctx.key}|${y}`, async () => {
+  return topic('coins', `v2|${ctx.key}|${y}`, async () => {
     const coins = [];
     const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) coins.push(c); };
 
+    // 0. Rulers in the story: Nomisma (type-by-issuer) then Wikimedia Commons ruler categories
+    try { push(await nomismaCoins(ctx)); } catch (e) { note('nomisma', e.message); }
+    if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
+
     // 1. Smithsonian National Numismatic Collection — dated to the period
-    if (y > 0) {
+    if (y > 0 && coins.length < 8) {
       const dates = decades(y, 20).join(' OR ');
       const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
       const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND date:(${dates})`;
@@ -566,4 +697,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { norm, nameScore, periodScore, periodContext, altNamesFor } };
+  _test: { norm, nameScore, descScore, periodScore, periodContext, altNamesFor } };
