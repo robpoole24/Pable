@@ -489,9 +489,9 @@ const metItem = (o, kind) => ({ url: o.primaryImageSmall, big: o.primaryImage, c
 // Some Smithsonian records (e.g. NMAH coins) list "Images" but carry no media array in the API.
 // For those, read the picture from the public object page (og:image). Cached in memory per record.
 const siPageImg = new Map();
-async function siPageImage(recId) {
+async function siPageImage(recId, dbg) {
   if (!recId) return null;
-  if (siPageImg.has(recId)) return siPageImg.get(recId);
+  if (siPageImg.has(recId) && siPageImg.get(recId)) return siPageImg.get(recId);
   let img = null;
   try {
     const r = await fetch(`https://www.si.edu/object/${enc(recId)}`, { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'text/html' } });
@@ -502,18 +502,21 @@ async function siPageImage(recId) {
              || html.match(/https?:\/\/ids\.si\.edu\/ids\/deliveryService\?[^"'\s<>]+/i);
       img = m ? m[1] || m[0] : null;
       if (img) img = img.replace(/&amp;/g, '&');
-    }
-  } catch (_) {}
-  siPageImg.set(recId, img);
+      else dbg?.push(`si page ${recId}: no image in html (${html.length} bytes) ${html.slice(0, 0)}`);
+    } else dbg?.push(`si page ${recId}: HTTP ${r.status}`);
+  } catch (e) { dbg?.push(`si page ${recId}: ${e.message}`); }
+  if (img) siPageImg.set(recId, img);
   return img;
 }
-async function siItems(rows, kind) {
+async function siItems(rows, kind, dbg) {
+  dbg?.push(`smithsonian ${kind} rows: ${(rows || []).length}`);
   const list = (rows || []).slice(0, 12);
   const imgs = await pool(list, 4, async r => {
     const d = r.content?.descriptiveNonRepeating || {};
     const m = d.online_media?.media?.find(x => x.type === 'Images' || /image/i.test(x.type || ''));
-    return m?.thumbnail || m?.content || await siPageImage(d.record_ID);
+    return m?.thumbnail || m?.content || await siPageImage(d.record_ID, dbg);
   });
+  dbg?.push(`smithsonian ${kind} with image: ${imgs.filter(Boolean).length}${imgs.find(Boolean) ? ' e.g. ' + imgs.find(Boolean) : ''}`);
   const out = [];
   list.forEach((r, i) => {
     const img = imgs[i];
@@ -753,9 +756,9 @@ async function coinsFor(ctx, opts = {}) {
       const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
       const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND (${dates})`;
       try {
-        if (placeQ) push(await siItems(await siSearch(`${base} AND (${placeQ})`), 'coin'));
-        if (coins.length < 4) push(await siItems(await siSearch(base), 'coin'));
-      } catch (e) { note('smithsonian coins', e.message); }
+        if (placeQ) push(await siItems(await siSearch(`${base} AND (${placeQ})`), 'coin', ctx.debug));
+        if (coins.length < 4) push(await siItems(await siSearch(base), 'coin', ctx.debug));
+      } catch (e) { note('smithsonian coins', e.message); ctx.debug?.push('smithsonian coins error: ' + e.message); }
     }
 
     // 2. The Met — coins made within ~30 years, from the right place when known
