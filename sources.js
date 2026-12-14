@@ -486,33 +486,14 @@ async function metObjects(ids) {
 const metItem = (o, kind) => ({ url: o.primaryImageSmall, big: o.primaryImage, caption: [o.title, o.objectDate, o.culture || o.country].filter(Boolean).join(' · ').slice(0, 110),
   source: 'The Met', link: o.objectURL, kind });
 
-// Some Smithsonian records (e.g. NMAH coins) list "Images" in search results but omit the media array.
-// For those, ask the single-record endpoint (full record) for it. The public object pages block bots (403).
-const siMediaCache = new Map();
 const siMediaOf = d => d?.online_media?.media?.find(x => x.type === 'Images' || /image/i.test(x.type || ''));
-async function siPageImage(recId, dbg, row) {
-  const key = (process.env.SMITHSONIAN_API_KEY || '').trim();
-  const edan = row?.url || `edanmdm:${recId}`;
-  if (!key || !recId) return null;
-  if (siMediaCache.get(recId)) return siMediaCache.get(recId);
-  let img = null;
-  try {
-    const d = await getJSON(`https://api.si.edu/openaccess/api/v1.0/content/${enc(edan)}?api_key=${key}`);
-    const dnr = d.response?.content?.descriptiveNonRepeating;
-    const m = siMediaOf(dnr);
-    img = m?.thumbnail || m?.content || null;
-    if (!img) dbg?.push(`si content ${recId}: no media; keys: ${Object.keys(dnr || {}).join(',')}`);
-  } catch (e) { dbg?.push(`si content ${recId}: ${e.message}`); }
-  if (img) siMediaCache.set(recId, img);
-  return img;
-}
 async function siItems(rows, kind, dbg) {
   dbg?.push(`smithsonian ${kind} rows: ${(rows || []).length}`);
   const list = (rows || []).slice(0, 12);
   const imgs = await pool(list, 4, async r => {
     const d = r.content?.descriptiveNonRepeating || {};
     const m = siMediaOf(d);
-    return m?.thumbnail || m?.content || await siPageImage(d.record_ID, dbg, r);
+    return m?.thumbnail || m?.content || null;
   });
   dbg?.push(`smithsonian ${kind} with image: ${imgs.filter(Boolean).length}${imgs.find(Boolean) ? ' e.g. ' + imgs.find(Boolean) : ''}`);
   const out = [];
@@ -748,16 +729,7 @@ async function coinsFor(ctx, opts = {}) {
     stage = 'nomisma'; try { push(await nomismaCoins(ctx)); if (coins.length < 4) push(await nomismaByMint(ctx)); } catch (e) { note('nomisma', e.message); }
     stage = 'commons'; if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
 
-    // 1. Smithsonian National Numismatic Collection — dated to the period
-    stage = 'smithsonian'; if (y > 0 && coins.length < 8) {
-      const dates = decades(y, 20).join(' OR ');
-      const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
-      const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND (${dates})`;
-      try {
-        if (placeQ) push(await siItems(await siSearch(`${base} AND (${placeQ})`), 'coin', ctx.debug));
-        if (coins.length < 4) push(await siItems(await siSearch(base), 'coin', ctx.debug));
-      } catch (e) { note('smithsonian coins', e.message); ctx.debug?.push('smithsonian coins error: ' + e.message); }
-    }
+    // (Smithsonian NMAH coins skipped: its open API publishes no image links for coin records.)
 
     // 2. The Met — coins made within ~30 years, from the right place when known
     if (coins.length < 8) {
