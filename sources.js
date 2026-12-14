@@ -246,12 +246,12 @@ async function yt(path, params, units) {
 // Override in Railway with PABLE_YT_CHANNELS="@Handle:food,@Other,..."
 const DEFAULT_CHANNELS = [
   // food & daily life: matched on the period, not on names
-  '@TastingHistory:food', '@Townsends:food', '@WeirdHistoryFood:food', '@HistoryinaGlass:food', '@ATasteofHistory:food',
+  '@TastingHistory:food', '@Townsends:food', '@WeirdHistoryFood:food', '@HistoryinaGlass:food', 'PLCfyaSfs-7czFdk5KWbGEOiPNVK-WL4bq:food:A Taste of History with Walter Staib',
   // documentary / explainer channels: matched on event names and people
   '@KingsandGenerals', '@HistoriaCivilis', '@EpicHistoryTV', '@OverSimplified', '@ExtraHistory',
   '@HistoryMatters', '@TheArmchairHistorian', '@SimpleHistory', '@InvictaHistory', '@BazBattles',
   '@TheGreatWar', '@WorldWarTwo', '@FallofCivilizations', '@ToldinStone', '@sandrhomanhistory',
-  '@TimelineWorldHistoryDocs', '@TheHistoryGuyChannel', '@VoicesofthePast',
+  '@TimelineChannel', '@TheHistoryGuyChannel', '@VoicesofthePast',
   '@WeirdHistory', '@AbsoluteHistory', '@HISTORY', '@HistoryHit', '@MarkFeltonProductions',
   '@Lindybeige', '@RealTimeHistory', '@Biographics', '@SmithsonianChannel',
   // movie-vs-reality channels: the event is usually named in the description, not the title
@@ -260,8 +260,9 @@ const DEFAULT_CHANNELS = [
 function channelList() {
   const raw = (process.env.PABLE_YT_CHANNELS || '').trim();
   return (raw ? raw.split(',') : DEFAULT_CHANNELS).map(s => s.trim()).filter(Boolean).map(s => {
-    const [handle, kind] = s.split(':');
-    return { handle: handle.startsWith('@') ? handle : '@' + handle, kind: kind || 'history' };
+    const [first, kind, label] = s.split(':');
+    if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { handle: first, playlist: first, label: label || first, kind: kind || 'history' };
+    return { handle: first.startsWith('@') ? first : '@' + first, kind: kind || 'history' };
   });
 }
 
@@ -288,7 +289,8 @@ function refreshCatalogs(force = false) {
       if (!force && cur && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
       try {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);
-        if (!ch || ch.subs === undefined) {
+        if (c.playlist) ch = { id: null, title: c.label, uploads: c.playlist, subs: null, views: null };
+        else if (!ch || ch.subs === undefined) {
           const d = await yt('channels', { part: 'snippet,contentDetails,statistics', forHandle: c.handle }, 1);
           const it = d.items?.[0];
           if (!it) { note('youtube channels', `${c.handle} not found — check the handle`); report.push(`${c.handle}: not found`); continue; }
