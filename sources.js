@@ -486,17 +486,44 @@ async function metObjects(ids) {
 const metItem = (o, kind) => ({ url: o.primaryImageSmall, big: o.primaryImage, caption: [o.title, o.objectDate, o.culture || o.country].filter(Boolean).join(' · ').slice(0, 110),
   source: 'The Met', link: o.objectURL, kind });
 
-function siItems(rows, kind) {
+// Some Smithsonian records (e.g. NMAH coins) list "Images" but carry no media array in the API.
+// For those, read the picture from the public object page (og:image). Cached in memory per record.
+const siPageImg = new Map();
+async function siPageImage(recId) {
+  if (!recId) return null;
+  if (siPageImg.has(recId)) return siPageImg.get(recId);
+  let img = null;
+  try {
+    const r = await fetch(`https://www.si.edu/object/${enc(recId)}`, { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'text/html' } });
+    if (r.ok) {
+      const html = await r.text();
+      const m = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+             || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i)
+             || html.match(/https?:\/\/ids\.si\.edu\/ids\/deliveryService\?[^"'\s<>]+/i);
+      img = m ? m[1] || m[0] : null;
+      if (img) img = img.replace(/&amp;/g, '&');
+    }
+  } catch (_) {}
+  siPageImg.set(recId, img);
+  return img;
+}
+async function siItems(rows, kind) {
+  const list = (rows || []).slice(0, 12);
+  const imgs = await pool(list, 4, async r => {
+    const d = r.content?.descriptiveNonRepeating || {};
+    const m = d.online_media?.media?.find(x => x.type === 'Images' || /image/i.test(x.type || ''));
+    return m?.thumbnail || m?.content || await siPageImage(d.record_ID);
+  });
   const out = [];
-  for (const r of rows || []) {
-    const m = r.content?.descriptiveNonRepeating?.online_media?.media?.find(x => x.type === 'Images' || /image/i.test(x.type || '')) ;
-    const img = m?.thumbnail || m?.content;
-    if (!img) continue;
+  list.forEach((r, i) => {
+    const img = imgs[i];
+    if (!img) return;
+    const d = r.content?.descriptiveNonRepeating || {};
     const ix = r.content?.indexedStructured || {};
     out.push({ url: img.includes('ids.si.edu') && !img.includes('max=') ? img + '&max=480' : img,
       caption: [r.title, ix.date?.[0], ix.place?.[0]].filter(Boolean).join(' · ').slice(0, 110),
-      source: 'Smithsonian', link: r.content?.descriptiveNonRepeating?.record_link || null, kind });
-  }
+      source: 'Smithsonian', link: d.guid || d.record_link || null, kind });
+  });
   return out;
 }
 async function siSearch(q, rows = 12) {
@@ -711,7 +738,7 @@ function metNamed(o, ctx) {
 
 async function coinsFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('coins', `v3|${ctx.key}|${y}`, async () => {
+  return topic('coins', `v4|${ctx.key}|${y}`, async () => {
     const coins = [];
     let stage = ''; const counts = {};
     const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
@@ -726,8 +753,8 @@ async function coinsFor(ctx, opts = {}) {
       const placeQ = ctx.places.slice(0, 2).map(p => `place:"${p.replace(/"/g, '')}"`).join(' OR ');
       const base = `(coin OR coins) AND unit_code:NMAH AND online_media_type:Images AND (${dates})`;
       try {
-        if (placeQ) push(siItems(await siSearch(`${base} AND (${placeQ})`), 'coin'));
-        if (coins.length < 4) push(siItems(await siSearch(base), 'coin'));
+        if (placeQ) push(await siItems(await siSearch(`${base} AND (${placeQ})`), 'coin'));
+        if (coins.length < 4) push(await siItems(await siSearch(base), 'coin'));
       } catch (e) { note('smithsonian coins', e.message); }
     }
 
@@ -764,7 +791,7 @@ async function coinsFor(ctx, opts = {}) {
 
 async function artFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('art', `v3|${ctx.key}|${y}`, async () => {
+  return topic('art', `v4|${ctx.key}|${y}`, async () => {
     const art = [];
     const push = (arr, max = 14) => { for (const a of arr) if (a.url && !art.some(x => x.url === a.url) && art.length < max) art.push(a); };
     const span = y < 1000 ? 75 : y < 1800 ? 40 : 15;
@@ -796,7 +823,7 @@ async function artFor(ctx, opts = {}) {
     try {
       for (const p of ctx.peopleNames.slice(0, 2)) {
         if (art.length >= 14) break;
-        push(siItems(await siSearch(`"${p.replace(/"/g, '')}" AND online_media_type:Images`, 6), 'art'));
+        push(await siItems(await siSearch(`"${p.replace(/"/g, '')}" AND online_media_type:Images`, 6), 'art'));
       }
     } catch (e) { note('smithsonian art', e.message); }
     return art;
