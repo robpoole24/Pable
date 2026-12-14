@@ -374,7 +374,7 @@ async function catalogMatches(ctx) {
     for (const v of ch.videos || []) {
       const ns = nameScore(v.t, ctx);
       if (ns >= 6) { direct.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name') }); continue; }
-      const ds = descScore(v.d, ctx);
+      const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx);
       if (ds) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description') }); continue; }
       if (ch.kind === 'food' || ch.kind === 'life') {
         const ps = periodScore(v.t + ' ' + (v.d || '').slice(0, 120), ctx);
@@ -579,6 +579,37 @@ async function commonsCoins(ctx) {
   return out;
 }
 
+// ── Is a Met object from the right part of the world? (the Met's dating filter alone lets in Chinese cash
+//    coins and Persian dinars for an English battle) ───────────────────────────────────────────────
+const DEMONYMS = {
+  'united kingdom': ['british', 'english', 'scottish', 'welsh', 'anglo saxon'], england: ['english', 'british', 'anglo saxon'],
+  'kingdom of england': ['english', 'british', 'anglo saxon', 'norman'], 'great britain': ['british', 'english'], scotland: ['scottish'], wales: ['welsh'],
+  ireland: ['irish'], france: ['french', 'frankish'], italy: ['italian', 'sicilian', 'venetian', 'florentine', 'roman'],
+  sicily: ['sicilian', 'norman', 'italian'], germany: ['german', 'holy roman'], spain: ['spanish', 'castilian', 'aragonese'],
+  portugal: ['portuguese'], netherlands: ['dutch', 'flemish'], belgium: ['flemish', 'belgian'], austria: ['austrian'], russia: ['russian'],
+  turkey: ['ottoman', 'turkish', 'byzantine'], greece: ['greek', 'byzantine'], egypt: ['egyptian'], iran: ['persian', 'iranian'],
+  china: ['chinese'], japan: ['japanese'], india: ['indian', 'mughal'], mexico: ['mexican', 'aztec'], peru: ['inca', 'peruvian'],
+  'united states': ['american', 'colonial american'], denmark: ['danish', 'viking'], norway: ['norwegian', 'viking'], sweden: ['swedish', 'viking'],
+};
+const GENERIC_ERAS = new Set(['medieval', 'renaissance', 'baroque', 'colonial', 'frontier', 'gold rush', 'cold war', 'pirate', 'revolutionary war',
+  'american revolution', 'civil war', 'world war i', 'world war ii', 'ww1', 'ww2', 'wwi', 'wwii', 'prohibition', 'great depression']);
+function placeWords(ctx) {
+  const w = [];
+  for (const p of ctx.places || []) { const n = norm(p); if (n.length > 3 && !['battle', 'siege', 'city', 'island', 'islands', 'north', 'south', 'east', 'west'].includes(n)) w.push(n); for (const d of DEMONYMS[n] || []) w.push(d); }
+  for (const c of [...(ctx.period?.strong || []), ...(ctx.period?.weak || [])]) if (!GENERIC_ERAS.has(c)) w.push(c);
+  return uniq(w);
+}
+function metPlaceOK(o, ctx) {
+  const words = placeWords(ctx);
+  if (!words.length) return false;
+  const hay = norm([o.culture, o.country, o.region, o.subregion, o.locale, o.city, o.state, o.county, o.geographyType, o.title, o.objectName].join(' '));
+  return words.some(w => has(hay, w));
+}
+function metNamed(o, ctx) {
+  const hay = norm([o.title, o.artistDisplayName, o.tags?.map(t => t.term).join(' ')].join(' '));
+  return [...ctx.eventNames, ...ctx.peopleNames].some(n => { const k = norm(n); return k.length > 5 && has(hay, k); });
+}
+
 async function coinsFor(ctx) {
   const y = ctx.year;
   return topic('coins', `v2|${ctx.key}|${y}`, async () => {
@@ -603,12 +634,12 @@ async function coinsFor(ctx) {
     // 2. The Met — coins made within ~30 years, from the right place when known
     if (coins.length < 8) {
       try {
-        const tries = [...ctx.places.slice(0, 2).map(p => ({ geoLocation: p })), {}];
+        const tries = ctx.places.slice(0, 2).map(p => ({ geoLocation: p })); if (!tries.length) tries.push({});
         for (const extra of tries) {
           if (coins.length >= 8) break;
           const ids = await metSearch({ q: 'coin', hasImages: 'true', dateBegin: y - 30, dateEnd: y + 30, ...extra });
           const objs = await metObjects(ids.slice(0, 18));
-          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`)
+          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && metPlaceOK(o, ctx)
             && (o.objectBeginDate == null || o.objectBeginDate <= y + 30) && (o.objectEndDate == null || o.objectEndDate >= y - 80)).map(o => metItem(o, 'coin')));
         }
       } catch (e) { note('met coins', e.message); }
@@ -644,7 +675,7 @@ async function artFor(ctx) {
         if (art.length >= 8) break;
         const ids = await metSearch({ q, hasImages: 'true', dateBegin: y - span, dateEnd: y + span });
         const objs = await metObjects(ids.slice(0, 8));
-        push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && !COIN_WORDS.test(`${o.objectName} ${o.classification}`)).map(o => metItem(o, 'art')), 8);
+        push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && !COIN_WORDS.test(`${o.objectName} ${o.classification}`) && (metPlaceOK(o, ctx) || metNamed(o, ctx))).map(o => metItem(o, 'art')), 8);
       }
     } catch (e) { note('met art', e.message); }
 
@@ -700,4 +731,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { norm, nameScore, descScore, periodScore, periodContext, altNamesFor } };
+  _test: { norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
