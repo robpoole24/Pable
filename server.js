@@ -878,7 +878,8 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
   } catch (e) { out.error = e.message; res.status(500).json(out); }
 });
 app.post('/api/sources/refresh-channels', requireAdmin, async (req, res) => {
-  res.json({ report: await sources.refreshCatalogs(true) });
+  // default: only channels still missing (cheap); add ?force=1 to re-read every channel
+  res.json({ report: await sources.refreshCatalogs(req.query.force === '1') });
 });
 
 // ─── Merriam-Webster & FRED (the browser asks; keys stay on the server) ──

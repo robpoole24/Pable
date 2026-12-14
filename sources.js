@@ -250,8 +250,8 @@ const DEFAULT_CHANNELS = [
   // documentary / explainer channels: matched on event names and people
   '@KingsandGenerals', '@HistoriaCivilis', '@EpicHistoryTV', '@OverSimplified', '@ExtraHistory',
   '@HistoryMatters', '@TheArmchairHistorian', '@SimpleHistory', '@InvictaHistory', '@BazBattles',
-  '@TheGreatWar', '@WorldWarTwo', '@fallofcivilizationspodcast', '@ToldinStone', '@Sandrhoman',
-  '@TimelineWorldHistoryDocumentaries', '@TheHistoryGuyChannel', '@VoicesofthePast',
+  '@TheGreatWar', '@WorldWarTwo', '@FallofCivilizations', '@ToldinStone', '@sandrhomanhistory',
+  '@TimelineWorldHistoryDocs', '@TheHistoryGuyChannel', '@VoicesofthePast',
   '@WeirdHistory', '@AbsoluteHistory', '@HISTORY', '@HistoryHit', '@MarkFeltonProductions',
   '@Lindybeige', '@RealTimeHistory', '@Biographics', '@SmithsonianChannel',
   // movie-vs-reality channels: the event is usually named in the description, not the title
