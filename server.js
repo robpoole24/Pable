@@ -861,7 +861,7 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
       .concat((links?.query?.pages||[]).map(p => ({ title:p.title, normalizedtitle:p.title, wikibase_item:p.pageprops?.wikibase_item,
         description:p.description, thumbnail: p.thumbnail ? { source:p.thumbnail.source } : undefined })));
     const ev = { year, text: sum?.extract || title, pages };
-    const extra = await sources.enrich(ev, sum?.extract || '');
+    const extra = await sources.enrich(ev, sum?.extract || '', { fresh: true });
     out.people = (extra.people||[]).map(p => `${p.name} (${p.born ?? '?'}–${p.died ?? '?'})${p.ruler?' ruler':''}`);
     out.altNames = extra.altNames; out.places = extra.places; out.period = extra.period;
     const ctx = sources.contextFor({ ...ev, keyPeople: extra.people, altNames: extra.altNames, places: extra.places, period: extra.period });

@@ -193,7 +193,7 @@ function periodContext(year, text) {
 }
 
 // Everything above for one event (cached per article)
-async function enrich(ev, fullText) {
+async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
@@ -204,7 +204,7 @@ async function enrich(ev, fullText) {
       placesFor(ev.pages?.[0]?.wikibase_item),
     ]);
     return { people, altNames, places, period: periodContext(year, (ev.text || '') + ' ' + (fullText || '')) };
-  }, { days: 60 });
+  }, { days: 60, fresh: !!opts.fresh });
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -473,7 +473,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
 // COINS & ART
 // ═══════════════════════════════════════════════════════════════════════
 const MET = 'https://collectionapi.metmuseum.org/public/collection/v1';
-const COIN_WORDS = /\b(coins?|denarius|denarii|penny|pennies|pfennig|solidus|dirham|dinar|florin|ducat|groat|stater|drachm|tetradrachm|obol|aureus|sestertius|follis|thaler|taler|doubloon|escudo|guinea|sovereign|shilling|mohur|rupee|real|reales|livre|sou|ecu|écu|noble|angel|bracteate|hyperpyron|miliaresion|cash coin|mon|tremissis|siliqua|antoninianus)\b/i;
+const COIN_WORDS = /\b(coins?|denarius|denarii|penny|pennies|pfennig|solidus|dirham|dinar|florin|ducat|groat|stater|drachm|tetradrachm|obol|aureus|sestertius|follis|thaler|taler|doubloon|escudo|guinea|sovereign|shilling|mohur|rupee|real|reales|livre|sou|ecu|écu|noble|angel|bracteate|hyperpyron|miliaresion|cash coin|mon|tremissis|siliqua|antoninianus|cents?|dollars?|halfpenny|farthing|dimes?|pistareen|pesos?|francs?|lira|groschen|kreuzer|kopeks?|kopecks?|krona|ore|half dollar|pence)\b/i;
 
 async function metSearch(params) {
   const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${enc(v)}`).join('&');
@@ -524,15 +524,59 @@ async function nmQuery(q) {
 const sparqlStr = (t) => String(t).toLowerCase().replace(/["\\\n\r]/g, ' ').trim();
 const nmYear = (v) => { const m = String(v || '').match(/^(-?)0*(\d{1,4})/); return m ? (m[1] ? -1 : 1) * parseInt(m[2], 10) : null; };
 
-// "Roger II of Sicily" → the Nomisma id for that person/dynasty, matched on the exact English label
+// "Roger II of Sicily" → the Nomisma id for that person, matched on English label (full name, then base name)
 async function nmAuthority(name) {
-  return topic('nm-auth', name, async () => {
-    const n = sparqlStr(name);
-    const rows = await nmQuery(`SELECT ?a ?label WHERE { ?a skos:prefLabel ?label .
-      FILTER(lang(?label) = "en" && lcase(str(?label)) = "${n}")
-      FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/")) } LIMIT 3`);
-    return rows.map(r => r.a.value).slice(0, 1);
-  }, { days: 120 }).then(a => a?.[0] || null);
+  const full = sparqlStr(name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = full.split(/\s+(?:of|the|de|von|van|da|di)\s+/)[0].trim();
+  const cands = uniq([full, base]).filter(c => c.length > 3);
+  const hit = await topic('nm-auth2', name, async () => {
+    for (const n of cands) {
+      const rows = await nmQuery(`SELECT ?a WHERE { ?a skos:prefLabel ?label .
+        FILTER(lang(?label) = "en" && lcase(str(?label)) = "${n}")
+        FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/")) } LIMIT 3`);
+      if (rows.length) return [rows[0].a.value];
+    }
+    const n = cands[cands.length - 1];
+    if (n && n.split(' ').length >= 2) {      // "Roger II, King of Sicily" — but never "Henry I" matching "Henry II"
+      const rows = await nmQuery(`SELECT ?a WHERE { ?a skos:prefLabel ?label .
+        FILTER(lang(?label) = "en" && REGEX(lcase(str(?label)), "^${n}([ ,(]|$)"))
+        FILTER(STRSTARTS(str(?a), "http://nomisma.org/id/")) } LIMIT 3`);
+      if (rows.length) return [rows[0].a.value];
+    }
+    return [];
+  }, { days: 120 });
+  return hit?.[0] || null;
+}
+
+// No ruler known? Coins struck at a mint in the event's place, in the event's years (tagged dates, not guesses)
+async function nomismaByMint(ctx) {
+  const y = ctx.year, out = [];
+  if (!y) return out;
+  for (const place of (ctx.places || []).slice(0, 3)) {
+    try {
+      const n = sparqlStr(place).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (n.length < 3) continue;
+      const mint = (await topic('nm-mint', n, async () => {
+        const rows = await nmQuery(`SELECT ?m WHERE { ?m a nmo:Mint ; skos:prefLabel ?label .
+          FILTER(lang(?label) = "en" && lcase(str(?label)) = "${n}") } LIMIT 1`);
+        return rows.map(r => r.m.value);
+      }, { days: 120 }))?.[0];
+      ctx.debug?.push(`nomisma mint ${place}: ${mint || 'none'}`);
+      if (!mint) continue;
+      const rows = await nmQuery(`SELECT ?coin ?label ?thumb ?coll WHERE {
+        ?type nmo:hasMint <${mint}> ; skos:prefLabel ?label ; nmo:hasStartDate ?start ; nmo:hasEndDate ?end .
+        FILTER(lang(?label) = "en")
+        FILTER(xsd:integer(STR(?start)) <= ${y + 25} && xsd:integer(STR(?end)) >= ${y - 25})
+        ?coin nmo:hasTypeSeriesItem ?type .
+        { ?coin foaf:thumbnail ?thumb } UNION { ?coin nmo:hasObverse/foaf:thumbnail ?thumb }
+        OPTIONAL { ?coin nmo:hasCollection/skos:prefLabel ?coll FILTER(lang(?coll) = "en") }
+      } LIMIT 30`);
+      ctx.debug?.push(`nomisma mint rows for ${place}: ${rows.length}`);
+      for (const r of rows.slice(0, 6)) out.push({ url: r.thumb.value, caption: [r.label.value, r.coll?.value].filter(Boolean).join(' · ').slice(0, 110),
+        source: 'Nomisma', link: r.coin.value, kind: 'coin' });
+    } catch (e) { note('nomisma mint', `${place}: ${e.message}`); ctx.debug?.push(`nomisma mint error ${place}: ${e.message}`); }
+  }
+  return out;
 }
 
 async function nomismaCoins(ctx) {
@@ -634,7 +678,7 @@ async function coinsFor(ctx, opts = {}) {
     const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
 
     // 0. Rulers in the story: Nomisma (type-by-issuer) then Wikimedia Commons ruler categories
-    stage = 'nomisma'; try { push(await nomismaCoins(ctx)); } catch (e) { note('nomisma', e.message); }
+    stage = 'nomisma'; try { push(await nomismaCoins(ctx)); if (coins.length < 4) push(await nomismaByMint(ctx)); } catch (e) { note('nomisma', e.message); }
     stage = 'commons'; if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
 
     // 1. Smithsonian National Numismatic Collection — dated to the period
