@@ -177,7 +177,8 @@ async function contemporariesFor(ev, store, { max = 8, debug } = {}) {
   });
   people.sort((a, b) => b.l - a.l);
   return people.slice(0, max).map(p => ({
-    name: p.n, born: yearOf(p.b), died: p.d ? yearOf(p.d) : null, age: y - yearOf(p.b), desc: p.t, links: p.l,
+    name: p.n, born: yearOf(p.b), died: p.d ? yearOf(p.d) : null, age: y - yearOf(p.b),
+    desc: String(p.t || '').replace(/\s*\(\s*\d{3,4}\s*[–-]\s*\d{0,4}\s*\)/g, '').trim(), links: p.l,
     img: p.i ? `https://commons.wikimedia.org/wiki/Special:FilePath/${p.i}?width=220` : '',
     url: p.u || `https://en.wikipedia.org/wiki/${encodeURIComponent(p.n.replace(/ /g, '_'))}`
   }));

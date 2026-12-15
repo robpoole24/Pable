@@ -1087,3 +1087,50 @@ body.modal-open { overflow: hidden; }
 .alive-name{font-weight:700;font-size:.9rem;line-height:1.2}
 .alive-years{font-size:.75rem;opacity:.75}
 .alive-desc{font-size:.75rem;opacity:.7;line-height:1.3}
+
+/* ── v7.5 Reading tools (same set as Mel and Bonnie's Pantry) ───────────── */
+.read-tools{position:relative;margin:0 0 14px;padding:10px 12px;background:var(--parchment-light);border:1px solid var(--gold);border-radius:10px}
+.rt-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rt-btn{background:transparent;border:1px solid var(--gold-dark);color:var(--ink-light);border-radius:8px;font:inherit;font-size:.9rem;padding:6px 12px;min-height:36px;cursor:pointer}
+.rt-btn:hover,.rt-btn:focus-visible{border-color:var(--brown);outline:2px solid transparent;box-shadow:0 0 0 2px var(--gold)}
+.rt-btn.on{background:#f0dcae;border-color:var(--brown);color:var(--ink)}
+.rt-primary{background:var(--red);border-color:var(--red);color:#fff}
+.rt-primary:hover{background:var(--red-light)}
+.rt-hint{font-size:.78rem;color:var(--ink-light);opacity:.85;margin-top:6px}
+.rt-panel{position:absolute;right:8px;top:100%;margin-top:6px;z-index:40;width:min(340px,calc(100vw - 28px));background:var(--parchment-light);border:1px solid var(--gold-dark);border-radius:12px;padding:14px 16px;box-shadow:0 10px 30px rgba(44,26,14,.28)}
+.rt-panel[hidden]{display:none}
+.rt-lbl{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-light);margin:0 0 6px}
+.rt-size{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.rt-size input{flex:1;accent-color:var(--red)}
+.rt-step{background:transparent;border:1px solid var(--gold-dark);border-radius:6px;color:var(--ink-light);cursor:pointer;font:inherit;font-size:.8rem;padding:3px 9px}
+.rt-step.big{font-size:1.25rem;padding:0 9px}
+.rt-px{min-width:36px;text-align:right;font-size:.75rem;color:var(--ink-light)}
+.rt-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.rt-chip{background:#fff8e8;border:1px solid var(--gold-dark);color:var(--ink-light);border-radius:999px;font:inherit;font-size:.85rem;padding:5px 12px;min-height:34px;cursor:pointer}
+.rt-chip.on{background:#f0dcae;border-color:var(--brown);color:var(--ink)}
+.rt-sub.off{opacity:.45;pointer-events:none}
+.rt-sample{font-size:1.1rem;background:#fff8e8;border-radius:8px;padding:8px 10px;margin-bottom:10px}
+.rt-note{font-size:.72rem;line-height:1.4;color:var(--ink-light);margin:2px 0 10px}
+.rt-note a{color:var(--brown)}
+/* the article itself */
+.event-summary.rt-sized,.event-summary.rt-sized p{font-size:var(--rt-size)!important}
+.event-summary.rt-spaced,.event-summary.rt-spaced p{line-height:var(--rt-line)!important}
+.event-summary.rt-easy{font-family:'Lexend',system-ui,sans-serif;background:#fbf6e9;border-radius:10px;padding:14px 16px}
+.event-summary.rt-easy p,.event-summary.rt-easy .curated-context{font-family:'Lexend',system-ui,sans-serif;letter-spacing:.04em;word-spacing:.16em;line-height:2}
+.event-summary.rt-easy.rt-spaced p{line-height:var(--rt-line)}
+.rt-w{cursor:pointer;border-radius:4px}
+.rt-w:hover{background:rgba(200,169,110,.28)}
+.rt-sent{background:rgba(245,214,120,.4)}
+.rt-word{background:#f5d678;box-shadow:0 0 0 2px #f5d678}
+.rt-syl-a{color:var(--ink)}
+.rt-syl-b{color:var(--red)}
+.rt-dot{color:var(--gold-dark)}
+.rt-dot.rt-gap{margin:0 .15em}
+@media print{.read-tools{display:none}}
+/* word card */
+.rt-card{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1200;width:min(460px,calc(100vw - 24px));max-height:45vh;overflow-y:auto;background:var(--parchment-light);border:1px solid var(--gold-dark);border-radius:14px;box-shadow:0 10px 30px rgba(44,26,14,.3);padding:12px 14px;color:var(--ink)}
+.rt-card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rt-card-word{font-size:1.5rem;font-weight:700;margin-right:auto}
+.rt-card-meta{font-size:.85rem;color:var(--ink-light);margin-top:6px}
+.rt-card ol{margin:6px 0 0;padding-left:20px;line-height:1.5}
+.rt-card-src{font-size:.68rem;color:var(--ink-light);margin-top:6px}

@@ -248,6 +248,7 @@ function openEvent(ev, pushHistory = true) {
   // Split full article into paragraphs, take up to 6
   const paragraphs = fullText.split(/\n+/).filter(p=>p.trim().length>40).slice(0,6);
 
+  try { ReadTools.stop(); } catch (_) {}
   closeVideoModal();
   const heroSrc = (ev.pages?.[0]?.originalimage?.source || ev.pages?.[0]?.thumbnail?.source || '').replace(/\/(\d+)px-/, (m, w) => `/${Math.max(+w, 640)}px-`);
   const figure = heroSrc ? `
@@ -267,7 +268,8 @@ function openEvent(ev, pushHistory = true) {
       <div class="event-layout no-rail" id="event-layout">
         <aside class="video-rail" id="video-rail" aria-label="Videos about this event" hidden></aside>
         <div class="event-main">
-          <div class="event-summary">
+          <div class="read-tools" id="read-tools" role="region" aria-label="Reading tools" hidden></div>
+          <div class="event-summary" id="event-summary">
             ${ev.curated?.context ? `<div class="curated-context">${ev.curated.context}</div>` : ''}
             ${figure}
             ${ev.infoboxMapUrl ? `
@@ -293,7 +295,10 @@ function openEvent(ev, pushHistory = true) {
   // Videos are cached server-side, so the rail can fill in right away (before the seal is broken)
   getGoodies(ev).then(g => { if (selectedEvent === ev || selectedEvent?._cacheIndex === ev._cacheIndex) renderVideoRail(g, ev); });
 
+  try { ReadTools.mount(document.getElementById('read-tools'), document.getElementById('event-summary')); } catch (e) { console.warn('read tools', e); }
+
   document.getElementById('back-btn').addEventListener('click', () => {
+    try { ReadTools.stop(); } catch (_) {}
     history.back(); // triggers popstate → renders event list
   });
   document.getElementById('wax-seal').addEventListener('click', breakSeal);
