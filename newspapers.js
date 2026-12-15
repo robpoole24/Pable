@@ -22,9 +22,13 @@ const enc = encodeURIComponent;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const GAP_MS = 800;
 
-// ── Rate-limited GET (serialised across the whole process) ────────────────
-let chain = Promise.resolve();
-function locGet(url, tries = 2, timeoutMs = 60000) {
+// ── Rate-limited GET ──────────────────────────────────────────────────────
+// Two lanes at most, each pausing between its own requests. The Library's full-text search takes 30–40 s,
+// so one lane would stretch the nightly build; two stays well inside their limits and is still gentle.
+const LANES = 2;
+const lanes = Array.from({ length: LANES }, () => Promise.resolve());
+let nextLane = 0;
+function locGet(url, tries = 2, timeoutMs = 90000) {
   const run = async () => {
     let last;
     for (let i = 0; i < tries; i++) {
@@ -39,8 +43,9 @@ function locGet(url, tries = 2, timeoutMs = 60000) {
     }
     throw last;
   };
-  const p = chain.then(run, run);
-  chain = p.catch(() => {});       // one failure must not stall the queue
+  const k = nextLane++ % LANES;
+  const p = lanes[k].then(run, run);
+  lanes[k] = p.catch(() => {});      // one failure must not stall the lane
   return p;
 }
 
@@ -83,7 +88,7 @@ function queryTerms({ title = '', text = '', people = [] }) {
   if (proper.length >= 2) add(proper.slice(-3).filter(strong));
   if (surnames[0] && proper.length && surnames[0] !== proper[proper.length - 1]) add([surnames[0], proper[proper.length - 1]]);
   if (proper.length === 1 && strong(proper[0]) && !eventWord) { const w = lower.find(x => x !== proper[0] && !STOP.has(x)); if (w) add([proper[0], w]); }
-  return qs.slice(0, 3);
+  return qs.slice(0, 2);
 }
 
 // ── How long after the event do papers report it? ─────────────────────────
@@ -169,7 +174,7 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
       seen.add(key);
       try {
         const base = r.word_coordinates_url.split('&q=')[0];
-        const resp = await locGet(`${base}&q=${enc(terms.join(' '))}&relevant_snippet=1`);
+        const resp = await locGet(`${base}&q=${enc(terms.join(' '))}&relevant_snippet=1`, 2, 45000);
         const entry = Object.values(resp)[0];
         const a = entry && analyze(entry, terms);
         if (!a) { debug?.push(`  skip ${key}: words not together`); continue; }

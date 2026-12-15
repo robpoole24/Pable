@@ -196,7 +196,20 @@ async function fetchFullArticle(title) {
 
 // ─── PRE-FETCH GOODIES SERVER-SIDE ────────────────────────────────────
 // This replaces all client-side API calls with one server-side pass at midnight
-async function fetchGoodiesForEvent(ev) {
+// Arguments for the newspaper search, built the same way wherever it is used
+function newspaperArgs(ev) {
+  const { mm, dd } = getMonthDayPacific();
+  const curatedPeople = (ev.curated?.people || []).map(p => p.name);
+  const apiPeople     = (ev.peopleSummaries || []).map(p => p.name);
+  return {
+    year: parseInt(ev.year) || 0, month: +mm, day: +dd,
+    title: String(ev.pages?.[0]?.title || '').replace(/_/g, ' '),
+    text: (ev.text || '').replace(/\[\[.*?\]\]/g, ''),
+    people: [...new Set([...curatedPeople, ...apiPeople])].slice(0, 3)
+  };
+}
+
+async function fetchGoodiesForEvent(ev, opts = {}) {
   const year      = parseInt(ev.year) || 0;
   const title     = (ev.text||'').replace(/\[\[.*?\]\]/g,'');
   const fullText  = ev.fullText || '';
@@ -368,10 +381,8 @@ async function fetchGoodiesForEvent(ev) {
   // ── Newspapers — pages from the days right after the event that report it, with the story marked ──
   if (hasNewspaper) {
     try {
-      const { mm, dd } = getMonthDayPacific();
-      goodies.newspapers = await newspapers.newspapersFor({
-        year, month: +mm, day: +dd, title: pageTitle, text: title, people: allPeople
-      }, { max: 5 });
+      // the nightly build starts these early so they overlap with everything else (see buildAndCacheAllGoodies)
+      goodies.newspapers = await (opts.newspapers || newspapers.newspapersFor(newspaperArgs(ev), { max: 5 }));
     } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
   }
 
@@ -577,6 +588,16 @@ async function buildDailyEvents() {
 async function buildAndCacheAllGoodies(events, today) {
   const midnight = getPacificMidnight();
   const ttl = Math.max(Math.floor((midnight - new Date()) / 1000), 3600);
+  // The Library of Congress search is slow (30–40 s each), so start every event's newspaper lookup now.
+  // They share two polite lanes and finish while the rest of each event is being built.
+  const alreadyBuilt = await Promise.all(events.map(async (_, i) => {
+    try { const raw = await redis.get(`pable:goodies:${CACHE_VERSION}:${today}:${i}`); return !!(raw && JSON.parse(raw)._ready); } catch (_) { return false; }
+  }));
+  const paperJobs = events.map((ev, i) => {
+    const y = parseInt(ev.year) || 0;
+    if (alreadyBuilt[i] || y < 1770 || y > 1963) return null;
+    return newspapers.newspapersFor(newspaperArgs(ev), { max: 5 }).catch(e => { sources.note('newspapers', e.message); return []; });
+  });
   for (let i = 0; i < events.length; i++) {
     const ev        = events[i];
     const goodieKey = `pable:goodies:${CACHE_VERSION}:${today}:${i}`;
@@ -587,7 +608,7 @@ async function buildAndCacheAllGoodies(events, today) {
     }
     try {
       console.log(`  [${i+1}/${events.length}] Building: ${ev.pages?.[0]?.title||ev.year}`);
-      const goodies = await fetchGoodiesForEvent(ev);
+      const goodies = await fetchGoodiesForEvent(ev, { newspapers: paperJobs[i] || undefined });
       await redis.setEx(goodieKey, ttl, JSON.stringify(goodies));
     } catch (e) {
       console.error(`  [${i+1}/${events.length}] Error: ${e.message}`);
