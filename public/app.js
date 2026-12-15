@@ -154,8 +154,12 @@ async function loadTodayEvents() {
       setTimeout(loadTodayEvents, 5000);
       return;
     }
-    // Sort oldest to newest
-    todayEvents = data.sort((a,b) => (parseInt(a.year)||0) - (parseInt(b.year)||0));
+    // Most historically significant first (server scores readers + language editions).
+    // Events cached before impact scoring existed have no score, so they stay oldest-to-newest.
+    const hasImpact = data.some(e => e.impact && typeof e.impact.score === 'number');
+    todayEvents = hasImpact
+      ? data.slice().sort((a,b) => (b.impact?.score ?? -1) - (a.impact?.score ?? -1))
+      : data.slice().sort((a,b) => (parseInt(a.year)||0) - (parseInt(b.year)||0));
     if (document.getElementById('main-content')) renderEventList();
   } catch (e) {
     console.error('Events load failed:', e);
@@ -173,7 +177,7 @@ function renderEventList() {
     return;
   }
   content.innerHTML = `
-    <div class="section-label">20 Events · Weighted by Historical Significance</div>
+    <div class="section-label">20 Events · Ranked by Historical Impact</div>
     ${todayEvents.map((ev, i) => eventCardHTML(ev, i)).join('')}
     <div class="source-footer">
       Events · Wikipedia On This Day<br>

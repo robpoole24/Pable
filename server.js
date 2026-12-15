@@ -8,6 +8,7 @@
 require('dotenv').config();
 const { getCurated } = require('./curation');
 const sources = require('./sources');
+const { impactScores } = require('./impact');
 const music   = require('./music');
 const express = require('express');
 const fetch   = require('node-fetch');
@@ -529,19 +530,34 @@ async function buildDailyEvents() {
     { headers:{ 'User-Agent':'PableHistoryApp/4.0 (educational; robpoole24@gmail.com)' } }
   );
 
-  const scored = (data.events||[]).map(ev=>({ ev, score:scoreEvent(ev) })).sort((a,b)=>b.score-a.score);
+  // Rank by real-world impact: readers of the main Wikipedia article over the past year + how many
+  // language editions it has. If Wikimedia can't be reached, fall back to the older heuristic.
+  const candidates = data.events || [];
+  let impact = new Map();
+  try { impact = await impactScores(candidates); }
+  catch (e) { console.warn('Impact scoring failed, using fallback order:', e.message); }
+  console.log(`Impact scores for ${impact.size} of ${candidates.length} events`);
+  const scored = candidates.map(ev => {
+    const im = impact.get(ev);
+    // events with impact data always outrank those without; the old heuristic breaks ties
+    return { ev: im ? { ...ev, impact: im } : ev, score: (im ? 1000 + im.score : 0) + scoreEvent(ev) / 1000 };
+  }).sort((a,b)=>b.score-a.score);
+
+  // Most-significant first, but keep any one era from taking over (recent events get far more page views)
+  const ERA_CAP = 7;
   const eraCounts = {};
   const selected  = [];
   for (const { ev } of scored) {
     if (selected.length >= 20) break;
     const era = getEra(parseInt(ev.year)||0);
     eraCounts[era] = eraCounts[era] || 0;
-    if (eraCounts[era] < 4) { selected.push(ev); eraCounts[era]++; }
+    if (eraCounts[era] < ERA_CAP) { selected.push(ev); eraCounts[era]++; }
   }
   for (const { ev } of scored) {
     if (selected.length >= 20) break;
     if (!selected.includes(ev)) selected.push(ev);
   }
+  console.log('Selected by impact:', selected.map(e => `${e.year} ${(e.pages?.[0]?.title||'').slice(0,30)} (${e.impact?.score ?? '–'})`).join(' | '));
 
   console.log(`Selected ${selected.length} events. Enriching (Wikipedia only)…`);
   const enriched = await enrichEvents(selected);
@@ -934,6 +950,22 @@ app.get('/api/health', async (req, res) => {
 
 // Any other /api path the page asks for: answer with an empty JSON reply, not the web page
 app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));
+
+// Admin preview: how today's candidate events rank by impact. Read-only — no cache writes, no YouTube.
+app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
+  try {
+    const { mm, dd } = getMonthDayPacific();
+    const data = await apiFetch(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${mm}/${dd}`,
+      { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational)' } });
+    const events = data.events || [];
+    const impact = await impactScores(events);
+    const rows = events.map(ev => {
+      const im = impact.get(ev);
+      return { year: ev.year, page: ev.pages?.[0]?.title || null, score: im?.score ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
+    }).sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
+    res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, ranked: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname,'public','index.html')));
 app.listen(PORT, () => console.log(`Pable v4 on port ${PORT}`));
