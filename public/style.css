@@ -1006,3 +1006,11 @@ body.modal-open { overflow: hidden; }
 /* Event pages get a wider page so the text column and video rail both have room */
 .pable-root:has(.event-layout:not(.no-rail)) { max-width: 1120px; }
 .pable-root:has(.event-layout) { transition: max-width .2s ease; }
+
+/* ── Map section: street/satellite toggle, historical map, NASA imagery ── */
+.live-map { height: 320px; border: 1px solid var(--gold); border-radius: 2px; }
+.map-historic { margin-bottom: 12px; }
+.map-historic img { width: 100%; border: 1px solid var(--gold); border-radius: 2px; display: block; }
+.map-links { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
+.leaflet-control-layers { font-family: 'Courier Prime', monospace; font-size: 12px; }
+@media (max-width: 600px) { .live-map { height: 260px; } }

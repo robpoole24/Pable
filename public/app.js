@@ -577,11 +577,9 @@ async function loadAllGoodies(ev) {
   // 14. Inflation (client-side FRED — fast cached CPI data)
   if (currencyMention) renderTasks.push(loadInflation(grid, currencyMention, year));
 
-  // 15. Map (client-side Leaflet — no API quota)
-  if (coords) renderTasks.push(loadMap(grid, coords, keyword, year, ev.infoboxMapUrl));
-
-  // 16. NASA (client-side — keyless, no quota concern)
-  if (isSpace) renderTasks.push(loadNASA(grid, keyword, year));
+  // 15–16. Map (Leaflet: street + satellite) with NASA imagery merged in for space events
+  if (coords) renderTasks.push(loadMap(grid, coords, keyword, year, ev.infoboxMapUrl, isSpace));
+  else if (isSpace) renderTasks.push(loadNASA(grid, keyword, year));
 
   await Promise.allSettled(renderTasks);
 
@@ -681,6 +679,8 @@ function closeVideoModal() {
 }
 
 // ─── HELPERS ──────────────────────────────────────────────────────────
+// Wikipedia thumbnails come small; ask for a sharper size
+function bigThumb(url, w = 240) { return url ? String(url).replace(/\/(\d+)px-/, (m, n) => `/${Math.max(+n, w)}px-`) : url; }
 function escH(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
@@ -809,7 +809,7 @@ async function loadPeopleDossiers(grid, people, year, curatedPeople=[]) {
       const html = valid.map(p => `
         <div class="person-card">
           ${p.thumbnail
-            ? `<img class="person-portrait" src="${toHttps(p.thumbnail)}" alt="${p.name}" onerror="this.style.display='none'"/>`
+            ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.style.display='none'"/>`
             : '<div class="person-portrait-placeholder">👤</div>'}
           <div class="person-info">
             <div class="person-name">${p.name}</div>
@@ -835,7 +835,7 @@ async function loadPeopleDossiers(grid, people, year, curatedPeople=[]) {
   const html = humanPeople.map(p => `
     <div class="person-card">
       ${p.thumbnail
-        ? `<img class="person-portrait" src="${p.thumbnail}" alt="${p.name}" onerror="this.style.display='none'"/>`
+        ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.style.display='none'"/>`
         : '<div class="person-portrait-placeholder">👤</div>'}
       <div class="person-info">
         <div class="person-name">${p.name}</div>
@@ -1740,48 +1740,58 @@ async function loadInflation(grid, mention, year) {
 }
 
 // ─── GOODIE 16: MAP ──────────────────────────────────────────────────
-async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null) {
-  const lat=coords.lat, lon=coords.lon;
-  const mapId=`map-${Date.now()}`;
-  const card = goodieCard('🗺','Place on the Map',`
+async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null, nasaToo=false) {
+  const lat = Number(coords.lat), lon = Number(coords.lon);
+  if (!isFinite(lat) || !isFinite(lon)) return;
+  const mapId = `map-${Date.now()}`;
+  const worldview = `https://worldview.earthdata.nasa.gov/?v=${(lon-4).toFixed(2)},${(lat-2.5).toFixed(2)},${(lon+4).toFixed(2)},${(lat+2.5).toFixed(2)}`;
+  fillSlot('g-map', '🗺', 'Where This Happened — and Where It Is Today', `
+    <p class="goodie-context">Switch to satellite view to see the place as it looks now.</p>
     ${infoboxMapUrl ? `
-      <div style="margin-bottom:12px">
-        <img src="${infoboxMapUrl}" style="width:100%;border-radius:2px;border:1px solid var(--gold)" alt="Historical map" loading="lazy"/>
+      <div class="map-historic">
+        <img src="${escH(infoboxMapUrl)}" alt="Historical map" loading="lazy" onerror="this.closest('.map-historic').remove()"/>
         <div class="infobox-map-caption">Historical map · Wikipedia</div>
       </div>` : ''}
-    <div id="${mapId}" style="height:260px;border-radius:2px;border:1px solid var(--gold)"></div>
-    <div style="margin-top:8px;display:flex;gap:12px;flex-wrap:wrap">
-      <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=8" target="_blank" class="archive-link">OpenStreetMap →</a>
-      <a href="https://www.davidrumsey.com/luna/servlet/view/search?q=${encodeURIComponent(keyword)}" target="_blank" class="archive-link">Historical Maps (Rumsey) →</a>
+    <div id="${mapId}" class="live-map" role="application" aria-label="Map of ${escH(keyword)}"></div>
+    <div class="map-links">
+      <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}&zoom=8" target="_blank" rel="noopener" class="archive-link">OpenStreetMap →</a>
+      <a href="${worldview}" target="_blank" rel="noopener" class="archive-link">NASA Worldview (satellite today) →</a>
+      <a href="https://www.davidrumsey.com/luna/servlet/view/search?q=${encodeURIComponent(keyword)}" target="_blank" rel="noopener" class="archive-link">Historical maps (Rumsey) →</a>
     </div>
-  `,'OpenStreetMap · Leaflet.js · David Rumsey Historical Maps · Wikipedia');
-  grid.appendChild(card);
+    <div id="${mapId}-nasa"></div>
+  `, 'OpenStreetMap · Esri World Imagery · Leaflet · NASA · David Rumsey Historical Maps · Wikipedia');
   await Promise.all([
     loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'),
     loadCSS('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css')
   ]);
-  setTimeout(()=>{
+  setTimeout(() => {
     try {
-      const map=L.map(mapId,{scrollWheelZoom:false}).setView([lat,lon],7);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-        {attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
-      L.marker([lat,lon]).addTo(map).bindPopup(`<b>${keyword}</b><br>${year}`).openPopup();
-    } catch(e){console.error('Leaflet:',e);}
-  },150);
+      const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { attribution: '© OpenStreetMap contributors', maxZoom: 19 });
+      const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community', maxZoom: 18 });
+      const map = L.map(mapId, { scrollWheelZoom: false, layers: [street] }).setView([lat, lon], 7);
+      L.control.layers({ 'Map today': street, 'Satellite today': satellite }, null, { collapsed: false }).addTo(map);
+      L.marker([lat, lon]).addTo(map).bindPopup(`<b>${escH(keyword)}</b><br>${escH(year)}`).openPopup();
+    } catch (e) { console.error('Leaflet:', e); }
+  }, 150);
+  if (nasaToo) await loadNASA(grid, keyword, year, `${mapId}-nasa`);
 }
 
-// ─── GOODIE 17: NASA ─────────────────────────────────────────────────
-async function loadNASA(grid, keyword, year) {
+// ─── NASA imagery — shown inside the map section when there is one, else as its own section ───
+async function loadNASA(grid, keyword, year, mergeInto = null) {
   try {
     const data = await fetch(`https://images-api.nasa.gov/search?q=${encodeURIComponent(keyword)}&media_type=image&page_size=4`).then(r=>r.json());
     const items=(data.collection?.items||[]).filter(i=>i.links?.[0]?.href).slice(0,4);
     if (!items.length) return;
     const html=`<div class="images-grid">${items.map(i=>`
       <div class="image-item">
-        <img src="${i.links[0].href}" loading="lazy" onerror="this.closest('.image-item').style.display='none'"/>
-        <div class="image-caption">${(i.data?.[0]?.title||'NASA').substring(0,60)}</div>
+        <img src="${escH(toHttps(i.links[0].href))}" alt="${escH(i.data?.[0]?.title||'NASA image')}" loading="lazy" onerror="this.closest('.image-item').style.display='none'"/>
+        <div class="image-caption">${escH((i.data?.[0]?.title||'NASA').substring(0,60))}<span class="img-source">NASA</span></div>
       </div>`).join('')}</div>`;
-    fillSlot('g-nasa','🚀','NASA Imagery',html,'NASA Image and Video Library · nasa.gov');
+    const host = mergeInto && document.getElementById(mergeInto);
+    if (host) host.innerHTML = `<div class="music-subhead">NASA imagery</div>${html}`;
+    else fillSlot('g-nasa','🚀','NASA Imagery',html,'NASA Image and Video Library · nasa.gov');
   } catch {}
 }
 
