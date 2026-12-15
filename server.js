@@ -949,8 +949,6 @@ app.get('/api/health', async (req, res) => {
 });
 
 // Any other /api path the page asks for: answer with an empty JSON reply, not the web page
-app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));
-
 // Admin preview: how today's candidate events rank by impact. Read-only — no cache writes, no YouTube.
 app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
   try {
@@ -966,6 +964,8 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
     res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, ranked: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname,'public','index.html')));
 app.listen(PORT, () => console.log(`Pable v4 on port ${PORT}`));
