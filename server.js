@@ -959,7 +959,7 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
     const impact = await impactScores(events);
     const rows = events.map(ev => {
       const im = impact.get(ev);
-      return { year: ev.year, page: ev.pages?.[0]?.title || null, score: im?.score ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
+      return { year: ev.year, page: ev.pages?.[0]?.title || null, score: im?.score ?? null, kind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
     }).sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
     res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, diagnostics: impact.diag, ranked: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }

@@ -96,9 +96,21 @@ async function languageCounts(titles, get = getJSON) {
 // Blend: 12·log10(views) ≈ 60 at 100k readers/yr, 72 at 1M;  0.4·languages ≈ 40 at 100 editions
 const blend = (views, langs) => 12 * Math.log10((views || 0) + 1) + 0.4 * Math.min(langs || 0, 200);
 
+// Is the linked article about the EVENT, or about a place / organization / person involved in it?
+// "Albania joins the UN" links to Albania — a huge page whatever happened that day — so such pages are discounted.
+const EVENT_LIKE = /\b(wars?|battles?|sieges?|treaty|treaties|massacre|shootings?|disasters?|tragedy|incident|expeditions?|eclipse|elections?|revolutions?|invasions?|crisis|earthquakes?|floods?|uprising|rebellion|coup|attacks?|bombings?|crash|famine|plague|conference|accord|declaration|crusade|campaign|flight|launch|mission|programs?|programme|conflicts?|movement|dam|explosion|fire|strike|trial|assassination|abdication|coronation|armistice|ceasefire|annexation|independence)\b/i;
+const PLACE_OR_ORG = /\b(country|sovereign state|u\.?s\.? state|state of the united states|province|capital|city in|city and|island|multinational|company|corporation|airline|agency|academy|institute|university|organi[sz]ation|newspaper|region|territory|county|state in)\b/i;
+function kindFactor(page) {
+  const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;
+  if (EVENT_LIKE.test(text)) return 1;
+  if (PLACE_OR_ORG.test(page?.description || '')) return 0.5;
+  return 0.65;                       // a person, a field, a thing: the event is one moment in a bigger subject
+}
+
 // events: Wikipedia "On this day" entries. Returns Map(event -> { score, views, langs })
 async function impactScores(events, { get = getJSON, now } = {}) {
   const titleOf = (ev, k) => ev.pages?.[k]?.title || null;
+  const pageOf = (ev, k) => ev.pages?.[k] || null;
   const wanted = [...new Set(events.flatMap(ev => [titleOf(ev, 0), titleOf(ev, 1)]).filter(Boolean))];
   const [langs, views] = await Promise.all([
     languageCounts(wanted, get).catch(() => new Map()),
@@ -111,11 +123,12 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     const a = one(titleOf(ev, 0)), b = one(titleOf(ev, 1));
     if (!a && !b) continue;
     // Main article counts fully; a second linked article adds a little (it is often the place or a person)
-    const score = (a ? a.score : 0) + (b ? 0.2 * b.score : 0);
-    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null });
+    const fa = kindFactor(pageOf(ev, 0)), fb = kindFactor(pageOf(ev, 1));
+    const score = (a ? a.score * fa : 0) + (b ? 0.2 * b.score * fb : 0);
+    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.5 ? 'place/org' : 'person/topic' });
   }
   out.diag = { titlesAsked: wanted.length, viewsFound: [...views.values()].filter(v => v != null).length, languagesFound: langs.size, recentErrors: errors.slice(0, 6) };
   return out;
 }
 
-module.exports = { impactScores, _test: { viewRange, blend, isLangWiki, languageCounts } };
+module.exports = { impactScores, _test: { viewRange, blend, isLangWiki, languageCounts, kindFactor } };
