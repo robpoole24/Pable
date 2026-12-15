@@ -1154,3 +1154,45 @@ body.modal-open { overflow: hidden; }
 .vs-nav{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:1px solid var(--gold-dark);background:var(--parchment-light);color:var(--ink);font-size:1.3rem;line-height:1;cursor:pointer}
 .vs-nav:hover,.vs-nav:focus-visible{background:#f0dcae}
 @media (max-width:640px){.vs-nav{display:none}.vslider-card{flex-basis:200px}}
+
+/* ── v7.9 Newspaper reader ──────────────────────────────────────────── */
+.ns-imgwrap{display:block;position:relative;padding:0;border:0;background:#e9e1cf;cursor:zoom-in;min-height:160px;width:100%}
+.ns-imgwrap img{display:block;width:100%;height:auto;opacity:0;transition:opacity .25s}
+.ns-imgwrap.loaded img{opacity:1}
+.ns-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-style:italic;color:var(--ink-light);pointer-events:none}
+.loaded>.ns-loading{display:none}
+.failed>.ns-loading{display:flex}
+.failed>.ns-loading::after{content:" (the picture isn't available right now; the text and the link still work)"}
+.failed>img{display:none}
+.ns-read{background:var(--red);color:#fff;border:0;border-radius:8px;font:inherit;font-size:.9rem;padding:6px 14px;cursor:pointer;min-height:34px}
+.ns-read:hover,.ns-read:focus-visible{background:var(--red-light)}
+.npr{position:fixed;inset:0;z-index:2000;background:#1c140d;color:#f5ecd9;display:flex;flex-direction:column}
+.npr-top,.npr-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #4a3a28}
+.npr-title{flex:1;min-width:0;text-align:center;font-size:.95rem}
+.npr-of{opacity:.7;font-size:.85rem}
+.npr-tools{justify-content:center;gap:16px;background:#26190f}
+.npr-group{display:inline-flex;align-items:center;gap:6px}
+.npr-group[hidden],.npr-btn[hidden]{display:none}
+.npr-btn{background:transparent;border:1px solid #8a6f4a;color:#f5ecd9;border-radius:8px;font:inherit;font-size:.9rem;padding:5px 11px;min-height:34px;min-width:34px;cursor:pointer}
+.npr-btn:hover,.npr-btn:focus-visible{background:#3a2a1a;outline:2px solid #c8a96e;outline-offset:1px}
+.npr-btn[aria-pressed="true"]{background:#c8a96e;color:#1c140d;border-color:#c8a96e}
+.npr-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);min-height:0}
+.npr-body.no-text{grid-template-columns:1fr}
+.npr-body.no-text .npr-text{display:none}
+.npr-view{overflow:auto;min-height:0;cursor:grab;touch-action:pan-x pan-y;padding:12px}
+.npr-view.dragging{cursor:grabbing}
+.npr-view:focus-visible{outline:2px solid #c8a96e;outline-offset:-2px}
+.npr-imgwrap{position:relative;margin:0 auto;max-width:none;background:#e9e1cf;min-height:200px}
+.npr-imgwrap img{display:block;width:100%;height:auto;user-select:none;opacity:0;transition:opacity .25s}
+.npr-imgwrap.loaded img{opacity:1}
+.npr-imgwrap .ns-loading{color:#5a4632}
+.npr-text{overflow:auto;background:#f8f2e6;color:#2c1a0e;padding:16px 18px;border-left:1px solid #4a3a28}
+.npr-text h3{margin:0 0 4px;font-size:1.1rem}
+.npr-note{font-size:.8rem;font-style:italic;color:#5a4632;margin:0 0 12px}
+.npr-article p{font-size:1.05rem;line-height:1.7;margin:0 0 .9em}
+.npr-src{font-size:.8rem;color:var(--brown)}
+@media (max-width:820px){
+  .npr-body{grid-template-columns:1fr;grid-template-rows:minmax(0,58%) minmax(0,42%)}
+  .npr-text{border-left:0;border-top:1px solid #4a3a28}
+  .npr-tools{gap:10px}
+}

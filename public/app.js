@@ -528,7 +528,7 @@ async function loadAllGoodies(ev) {
   // 7. Newspapers (cached) — a flip-through newsstand; the page about the event is highlighted when we know where it is
   if (g.newspapers?.length) {
     fillSlot('g-newspapers','📰','Historic Newspapers', newsstandHTML(g.newspapers),
-      'Chronicling America · Library of Congress · 1770–1963');
+      'Chronicling America · Library of Congress · 1770–1963 · Tap a page to read the whole paper');
     initNewsstands();
   }
 
@@ -665,16 +665,20 @@ function getGoodies(ev) {
 //            region: {x,y,w,h}, // the article's area as percentages of the page (optional)
 //            imageUrl }       // fallback picture for older cached items
 let newsPapers = [];
-function newsImg(p, mode) {
-  // mode 'article' = cropped to the story, 'page' = the whole page; both come from the LOC image service
+// Pictures come through our own server (fetched from the Library of Congress once, then kept); sizes match npImageUrls() in newspapers.js
+const npImg = u => `/api/np/img?u=${encodeURIComponent(u)}`;
+const npRegion = r => `pct:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}`;
+function newsImg(p, mode, big = false) {
   if (!p.iiif) return { src: toHttps(p.imageUrl || ''), boxes: [] };
   if (mode === 'article' && p.region) {
     const r = p.region;
     const boxes = (p.hl || []).map(h => ({ x: (h.x * 100 - r.x) / r.w * 100, y: (h.y * 100 - r.y) / r.h * 100, w: h.w * 10000 / r.w, h: h.h * 10000 / r.h }));
-    return { src: `${p.iiif}/pct:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}/pct:35/0/default.jpg`, boxes };
+    return { src: npImg(`${p.iiif}/${npRegion(r)}/${big ? '!2800,2800' : '!1400,1400'}/0/default.jpg`), boxes };
   }
-  return { src: `${p.iiif}/full/pct:12.5/0/default.jpg`, boxes: (p.hl || []).map(h => ({ x: h.x * 100, y: h.y * 100, w: h.w * 100, h: h.h * 100 })) };
+  return { src: npImg(`${p.iiif}/full/${big ? '!2400,3600' : '!1200,1800'}/0/default.jpg`), boxes: (p.hl || []).map(h => ({ x: h.x * 100, y: h.y * 100, w: h.w * 100, h: h.h * 100 })) };
 }
+const hlHTML = boxes => boxes.map(b => `<span class="ns-hl" style="left:${b.x.toFixed(2)}%;top:${b.y.toFixed(2)}%;width:${b.w.toFixed(2)}%;height:${b.h.toFixed(2)}%" aria-hidden="true"></span>`).join('');
+const paperLabel = p => p.paper || p.partof || (p.title || '').replace(/^Image \d+ of /, '') || 'Historic newspaper';
 function newsstandHTML(papers) {
   newsPapers = papers;
   return `<div class="newsstand" data-i="0" data-mode="${papers[0]?.region ? 'article' : 'page'}">
@@ -689,7 +693,7 @@ function newsstandHTML(papers) {
         <button class="ns-mode" data-mode="article">The story</button>
         <button class="ns-mode" data-mode="page">Full page</button>
       </span>
-      <a class="archive-link" id="ns-link" target="_blank" rel="noopener">Read at the Library of Congress →</a>
+      <button type="button" class="ns-read" id="ns-read">📖 Read it here</button>
     </div>
     <div class="ns-snippet" id="ns-snippet"></div>
   </div>`;
@@ -702,14 +706,22 @@ function renderNewsstand(root) {
   const view = root.querySelector('#ns-view');
   view.innerHTML = `
     <figure class="ns-page">
-      <div class="ns-imgwrap">
-        <img src="${escH(src)}" alt="${escH(`${p.paper || 'Newspaper'}, ${p.date || ''}`)}" loading="lazy"/>
-        ${boxes.map(b => `<span class="ns-hl" style="left:${(b.x).toFixed(2)}%;top:${(b.y).toFixed(2)}%;width:${(b.w).toFixed(2)}%;height:${(b.h).toFixed(2)}%" aria-hidden="true"></span>`).join('')}
-      </div>
-      <figcaption><strong>${escH(p.paper || p.partof || (p.title || '').replace(/^Image \d+ of /, '') || 'Historic newspaper')}</strong>${p.place ? ' · ' + escH(p.place) : ''}${p.date ? ' · ' + escH(p.date) : ''}</figcaption>
+      <button type="button" class="ns-imgwrap" aria-label="Open ${escH(paperLabel(p))} to read">
+        <img src="${escH(src)}" alt="${escH(`${paperLabel(p)}, ${p.date || ''}`)}" loading="lazy"/>
+        ${hlHTML(boxes)}
+        <span class="ns-loading" aria-hidden="true">Loading the page…</span>
+      </button>
+      <figcaption><strong>${escH(paperLabel(p))}</strong>${p.place ? ' · ' + escH(p.place) : ''}${p.date ? ' · ' + escH(p.date) : ''}</figcaption>
     </figure>`;
+  const img = view.querySelector('img');
+  img.addEventListener('load', () => img.parentElement.classList.add('loaded'));
+  img.addEventListener('error', () => {            // the story crop failed: try the whole page, then give up quietly
+    if (useMode === 'article') { const alt = newsImg(p, 'page'); if (img.src.indexOf(encodeURIComponent('/full/')) < 0) { img.src = alt.src; img.parentElement.querySelectorAll('.ns-hl').forEach(e => e.remove()); return; } }
+    img.parentElement.classList.add('failed');
+  });
+  view.querySelector('.ns-imgwrap').addEventListener('click', () => openNewsReader(i, useMode, view.querySelector('.ns-imgwrap')));
   root.querySelector('#ns-count').textContent = `${i + 1} of ${newsPapers.length}`;
-  const link = root.querySelector('#ns-link'); link.href = p.url || '#'; link.style.display = p.url ? '' : 'none';
+  root.querySelector('#ns-read').onclick = e => openNewsReader(i, useMode, e.currentTarget);
   root.querySelector('#ns-snippet').textContent = p.snippet ? '…' + p.snippet.slice(0, 240) + '…' : '';
   const modes = root.querySelector('#ns-modes');
   modes.style.display = (p.iiif && p.region) ? '' : 'none';
@@ -725,9 +737,117 @@ function initNewsstands() {
     root.querySelector('.ns-next').addEventListener('click', () => go(1));
     root.querySelectorAll('.ns-mode').forEach(b => b.addEventListener('click', () => { root.dataset.mode = b.dataset.mode; renderNewsstand(root); }));
     root.tabIndex = 0;
-    root.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); });
+    root.addEventListener('keydown', e => { if (e.target === root && e.key === 'ArrowLeft') go(-1); else if (e.target === root && e.key === 'ArrowRight') go(1); });
     renderNewsstand(root);
   });
+}
+
+// ─── NEWSPAPER READER: the whole paper, on Pable ─────────────────────────
+// The story (cropped, words marked) or the full page, any page of the issue, zoom and drag, and the article as text.
+let npr = null;
+function openNewsReader(i, mode, opener) {
+  closeNewsReader();
+  const p = newsPapers[i]; if (!p) return;
+  npr = { i, mode: (mode === 'article' && p.region) ? 'article' : 'page', pg: p.page || 0, zoom: 1, opener: opener || document.activeElement };
+  const m = document.createElement('div');
+  m.className = 'npr'; m.id = 'npr'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+  m.innerHTML = `
+    <div class="npr-top">
+      <button type="button" class="npr-btn" data-a="prevPaper" aria-label="Previous newspaper">‹ Paper</button>
+      <div class="npr-title" id="npr-title"></div>
+      <button type="button" class="npr-btn" data-a="nextPaper" aria-label="Next newspaper">Paper ›</button>
+      <button type="button" class="npr-btn npr-x" data-a="close" aria-label="Close the newspaper">✕</button>
+    </div>
+    <div class="npr-tools">
+      <span class="npr-group" id="npr-modes"><button type="button" class="npr-btn" data-a="article">The story</button><button type="button" class="npr-btn" data-a="page">Full page</button></span>
+      <span class="npr-group" id="npr-pages"><button type="button" class="npr-btn" data-a="prevPage" aria-label="Previous page">‹</button><span id="npr-pgnum"></span><button type="button" class="npr-btn" data-a="nextPage" aria-label="Next page">›</button></span>
+      <span class="npr-group"><button type="button" class="npr-btn" data-a="out" aria-label="Zoom out">−</button><span id="npr-zoom">100%</span><button type="button" class="npr-btn" data-a="in" aria-label="Zoom in">+</button><button type="button" class="npr-btn" data-a="fit">Fit</button></span>
+    </div>
+    <div class="npr-body">
+      <div class="npr-view" id="npr-view" tabindex="0" aria-label="Newspaper page. Drag or use the arrow keys to move around."><div class="npr-imgwrap" id="npr-imgwrap"></div></div>
+      <aside class="npr-text" id="npr-text"></aside>
+    </div>`;
+  document.body.appendChild(m);
+  document.body.classList.add('modal-open');
+  m.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) nprAct(b.dataset.a); });
+  document.addEventListener('keydown', nprKeys);
+  // drag to move around a zoomed page
+  const view = m.querySelector('#npr-view');
+  let drag = null;
+  view.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop }; view.setPointerCapture(e.pointerId); view.classList.add('dragging'); });
+  view.addEventListener('pointermove', e => { if (!drag) return; view.scrollLeft = drag.l - (e.clientX - drag.x); view.scrollTop = drag.t - (e.clientY - drag.y); });
+  const end = () => { drag = null; view.classList.remove('dragging'); };
+  view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+  view.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); nprAct(e.deltaY < 0 ? 'in' : 'out'); }, { passive: false });
+  renderNewsReader();
+  m.querySelector('.npr-x').focus();
+}
+function nprAct(a) {
+  if (!npr) return;
+  const p = newsPapers[npr.i], pages = p.pages || [];
+  if (a === 'close') return closeNewsReader();
+  if (a === 'prevPaper' || a === 'nextPaper') { const n = newsPapers.length; npr.i = (npr.i + (a === 'nextPaper' ? 1 : -1) + n) % n; const q = newsPapers[npr.i]; npr.pg = q.page || 0; npr.mode = q.region ? 'article' : 'page'; npr.zoom = 1; }
+  else if (a === 'article' || a === 'page') { npr.mode = a; npr.zoom = 1; if (a === 'article') npr.pg = p.page || 0; }
+  else if (a === 'prevPage' || a === 'nextPage') { if (!pages.length) return; npr.pg = Math.max(0, Math.min(pages.length - 1, npr.pg + (a === 'nextPage' ? 1 : -1))); npr.mode = 'page'; npr.zoom = 1; }
+  else if (a === 'in') npr.zoom = Math.min(4, +(npr.zoom + 0.5).toFixed(1));
+  else if (a === 'out') npr.zoom = Math.max(1, +(npr.zoom - 0.5).toFixed(1));
+  else if (a === 'fit') npr.zoom = 1;
+  renderNewsReader();
+}
+function renderNewsReader() {
+  const m = document.getElementById('npr'); if (!m || !npr) return;
+  const p = newsPapers[npr.i], pages = p.pages || [];
+  const onStoryPage = !pages.length || npr.pg === (p.page || 0);
+  const big = npr.zoom > 1.4;
+  let src, boxes;
+  if (npr.mode === 'article' && p.region) ({ src, boxes } = newsImg(p, 'article', big));
+  else if (onStoryPage) ({ src, boxes } = newsImg(p, 'page', big));
+  else { src = npImg(`${pages[npr.pg]}/full/${big ? '!2400,3600' : '!1200,1800'}/0/default.jpg`); boxes = []; }
+  m.setAttribute('aria-label', `${paperLabel(p)}, ${p.date || ''}`);
+  m.querySelector('#npr-title').innerHTML = `<strong>${escH(paperLabel(p))}</strong>${p.place ? ' · ' + escH(p.place) : ''}${p.date ? ' · ' + escH(p.date) : ''} <span class="npr-of">(${npr.i + 1} of ${newsPapers.length})</span>`;
+  m.querySelectorAll('[data-a="prevPaper"],[data-a="nextPaper"]').forEach(b => b.hidden = newsPapers.length < 2);
+  m.querySelector('#npr-modes').hidden = !p.region;
+  m.querySelectorAll('#npr-modes .npr-btn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === npr.mode)));
+  m.querySelector('#npr-pages').hidden = npr.mode !== 'page' || pages.length < 2;
+  m.querySelector('#npr-pgnum').textContent = pages.length ? `Page ${npr.pg + 1} of ${pages.length}` : '';
+  m.querySelector('#npr-zoom').textContent = Math.round(npr.zoom * 100) + '%';
+  const wrap = m.querySelector('#npr-imgwrap');
+  wrap.style.width = (npr.zoom * 100) + '%';
+  wrap.innerHTML = `<img src="${escH(src)}" alt="${escH(`${paperLabel(p)}, ${p.date || ''}${npr.mode === 'page' && pages.length ? ', page ' + (npr.pg + 1) : ''}`)}" draggable="false"/>${hlHTML(boxes)}<span class="ns-loading">Loading the page…</span>`;
+  const img = wrap.querySelector('img');
+  img.addEventListener('load', () => wrap.classList.add('loaded'));
+  img.addEventListener('error', () => wrap.classList.add('failed'));
+  wrap.classList.remove('loaded', 'failed');
+  const text = m.querySelector('#npr-text');
+  const paras = String(p.article || '').split(/\n{2,}/).map(t => t.trim()).filter(Boolean);
+  text.innerHTML = paras.length ? `
+      <h3>The article, as printed</h3>
+      <p class="npr-note">Read from the scan by computer, so some words come out garbled. Compare with the picture.</p>
+      <div class="npr-article">${paras.map(t => `<p>${escH(t)}</p>`).join('')}</div>
+      <a class="npr-src" href="${escH(p.url || '#')}" target="_blank" rel="noopener">Original at the Library of Congress</a>`
+    : `<p class="npr-note">${p.snippet ? escH('…' + p.snippet + '…') : ''}</p><a class="npr-src" href="${escH(p.url || '#')}" target="_blank" rel="noopener">Original at the Library of Congress</a>`;
+  m.querySelector('.npr-body').classList.toggle('no-text', !paras.length && !p.snippet);
+}
+function nprKeys(e) {
+  if (!npr) return;
+  if (e.key === 'Escape') return closeNewsReader();
+  const view = document.getElementById('npr-view');
+  if (document.activeElement === view && npr.zoom > 1) {
+    const d = 60;
+    if (e.key === 'ArrowLeft') { view.scrollLeft -= d; e.preventDefault(); } else if (e.key === 'ArrowRight') { view.scrollLeft += d; e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { view.scrollTop -= d; e.preventDefault(); } else if (e.key === 'ArrowDown') { view.scrollTop += d; e.preventDefault(); }
+    return;
+  }
+  if (e.key === '+' || e.key === '=') nprAct('in'); else if (e.key === '-') nprAct('out');
+  else if (e.key === 'ArrowRight' && npr.mode === 'page') nprAct('nextPage'); else if (e.key === 'ArrowLeft' && npr.mode === 'page') nprAct('prevPage');
+}
+function closeNewsReader() {
+  const m = document.getElementById('npr');
+  document.removeEventListener('keydown', nprKeys);
+  if (!m) { npr = null; return; }
+  const opener = npr && npr.opener;
+  m.remove(); document.body.classList.remove('modal-open'); npr = null;
+  if (opener && document.contains(opener)) opener.focus();
 }
 
 // ─── VIDEO RAIL + MODAL PLAYER ─────────────────────────────────────────

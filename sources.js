@@ -266,13 +266,15 @@ async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
-  return topic('enrich', `v3|${key}|${year}`, async () => {
+  return topic('enrich', `v4|${key}|${broadParts(ev, pageTitle).broad ? norm(ev.text || '').slice(0, 80) : ''}|${year}`, async () => {
     const [people, altNames, places] = await Promise.all([
       peopleFromPages(ev.pages || [], year),
       altNamesFor(pageTitle),
       placesFor(ev.pages?.[0]?.wikibase_item),
     ]);
-    return { people, altNames, places, period: periodContext(year, (ev.text || '') + ' ' + (fullText || '')) };
+    // a broad page (the whole of World War I) mentions everything; the period comes from this event's own sentence
+    const broad = broadParts(ev, pageTitle).broad;
+    return { people, altNames, places, period: periodContext(year, broad ? `${pageTitle} ${ev.text || ''}` : (ev.text || '') + ' ' + (fullText || '')) };
   }, { days: 60, fresh: !!opts.fresh });
 }
 
@@ -474,7 +476,7 @@ function periodScore(text, ctx) {
 
 // "Fun History": entertaining takes (Weird History, History Buffs, Drunk History). They get their own slider.
 const FUN_CHANNEL = /weird history|history buffs|drunk history/i;
-const isFun = ch => ch.kind === 'commentary' || FUN_CHANNEL.test(`${ch.title || ''} ${ch.handle || ''}`);
+const isFun = ch => ch.kind === 'commentary' || (ch.kind !== 'food' && ch.kind !== 'life' && FUN_CHANNEL.test(`${ch.title || ''} ${ch.handle || ''}`));
 const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: (ch.label && !/^(PL|UU|OL|FL)/.test(ch.label) ? ch.label : '') || ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
 
 // Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
@@ -520,8 +522,9 @@ async function catalogMatches(ctx) {
         // a playlist made for these years (Handed Down Kitchen's WWI recipes, The Victorian Way)
         if (ch.era && ctx.year >= ch.era.from && ctx.year <= ch.era.to) { period.push({ s: 6, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', 6) }); continue; }
         if (ch.era) continue;                         // a dated playlist outside its years: never
-        const ps = periodScore(txt, ctx);
-        if (ps >= 4 && periodFits(txt, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
+        // the title has to say the period (a description mentioning "the 1950s" in passing isn't enough)
+        const ps = periodScore(v.t, ctx);
+        if (ps >= 4 && periodFits(v.t, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
       }
     }
   }

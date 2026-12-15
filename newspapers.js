@@ -28,26 +28,32 @@ const GAP_MS = 800;
 const LANES = 2;
 const lanes = Array.from({ length: LANES }, () => Promise.resolve());
 let nextLane = 0;
-function locGet(url, tries = 2, timeoutMs = 90000) {
+function locGet(url, tries = 2, timeoutMs = 90000, as = 'json', laneSet = null) {
+  const L = laneSet || { lanes, n: () => nextLane++ };
   const run = async () => {
     let last;
     for (let i = 0; i < tries; i++) {
       await sleep(GAP_MS);
       try {
-        const r = await fetch(url, { timeout: timeoutMs, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+        const r = await fetch(url, { timeout: timeoutMs, headers: { 'User-Agent': UA, Accept: as === 'json' ? 'application/json' : '*/*' } });
         if (r.status === 429) { await sleep(Math.min((+r.headers.get('retry-after') || 30) * 1000, 90000)); last = new Error('HTTP 429'); continue; }
         if (r.status >= 500) { last = new Error(`HTTP ${r.status}`); await sleep(2000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        if (as === 'text') return await r.text();
+        if (as === 'buffer') return { type: r.headers.get('content-type') || '', data: await r.buffer() };
         return await r.json();
       } catch (e) { last = e; if (/HTTP 4\d\d/.test(e.message) && !/429/.test(e.message)) throw e; }
     }
     throw last;
   };
-  const k = nextLane++ % LANES;
-  const p = lanes[k].then(run, run);
-  lanes[k] = p.catch(() => {});      // one failure must not stall the lane
+  const k = L.n() % L.lanes.length;
+  const p = L.lanes[k].then(run, run);
+  L.lanes[k] = p.catch(() => {});    // one failure must not stall the lane
   return p;
 }
+// Pictures and text files are quick; they get their own two lanes so they never wait behind a 40-second search
+const fileLanes = { lanes: [Promise.resolve(), Promise.resolve()], i: 0, n() { return this.i++; } };
+const locFile = (url, as, timeoutMs = 60000) => locGet(url, 3, timeoutMs, as, fileLanes);
 
 // ── Which words to look for ───────────────────────────────────────────────
 const STOP = new Set(('the of and in on at to for from with by a an is was were are be been into over after before during their his her its that this these those which who whom '
@@ -178,6 +184,91 @@ function prettyDate(d) {
 const iiifBase = r => { const u = (r.image_url || []).find(x => /iiif/.test(x)); return u ? u.split('/full/')[0] : null; };
 const cleanSnippet = s => String(s || '').replace(/\[\[\/?tag\]\]/g, '').replace(/\s+/g, ' ').replace(/^\W+/, '').trim().slice(0, 260);
 
+
+// ── The article itself, as text ───────────────────────────────────────────
+// Each page has an ALTO layout file: every text block with its position. Keep the blocks inside the highlighted
+// story, in reading order (column by column, top to bottom). It is the Library's machine reading of the scan,
+// so some words come out garbled, but it can be read, enlarged and read aloud.
+const decodeXml = s => String(s || '').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function altoUrl(wordCoordinatesUrl) {
+  try { const seg = new URL(wordCoordinatesUrl).searchParams.get('segment'); return seg ? `https://tile.loc.gov/storage-services${seg}` : null; } catch (_) { return null; }
+}
+function articleFromAlto(xml, region) {
+  const page = /<Page\b[^>]*\bWIDTH="([\d.]+)"[^>]*\bHEIGHT="([\d.]+)"/.exec(xml) || /<Page\b[^>]*\bHEIGHT="([\d.]+)"[^>]*\bWIDTH="([\d.]+)"/.exec(xml);
+  if (!page || !region) return '';
+  let W = +page[1], H = +page[2];
+  if (/<Page\b[^>]*\bHEIGHT="[\d.]+"[^>]*\bWIDTH=/.test(xml) && !/<Page\b[^>]*\bWIDTH="[\d.]+"[^>]*\bHEIGHT=/.test(xml)) { const t = W; W = H; H = t; }
+  const pad = 2;                                        // percent of the page
+  const x0 = (region.x - pad) / 100 * W, x1 = (region.x + region.w + pad) / 100 * W;
+  const y0 = (region.y - pad) / 100 * H, y1 = (region.y + region.h + pad) / 100 * H;
+  const blocks = [];
+  for (const m of xml.matchAll(/<TextBlock\b([^>]*)>([\s\S]*?)<\/TextBlock>/g)) {
+    const at = k => { const r = new RegExp(`\\b${k}="([\\d.]+)"`).exec(m[1]); return r ? +r[1] : NaN; };
+    const bx = at('HPOS'), by = at('VPOS'), bw = at('WIDTH'), bh = at('HEIGHT');
+    const cx = bx + bw / 2, cy = by + bh / 2;
+    if (!(cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1)) continue;
+    const lines = [];
+    for (const ln of m[2].matchAll(/<TextLine\b[^>]*>([\s\S]*?)<\/TextLine>/g)) {
+      const words = [...ln[1].matchAll(/<String\b[^>]*\bCONTENT="([^"]*)"/g)].map(w => decodeXml(w[1]));
+      const hyp = /<HYP\b/.test(ln[1]);
+      if (words.length) lines.push({ text: words.join(' '), hyp });
+    }
+    let text = '';
+    for (const l of lines) text += /-$/.test(l.text) ? l.text.slice(0, -1) : l.text + (l.hyp ? '' : ' ');
+    text = text.replace(/-\s*$/, '').replace(/(\w)- (\w)/g, '$1$2').replace(/\s+/g, ' ').trim();
+    if (text.length > 2) blocks.push({ x: bx, y: by, w: bw, text });
+  }
+  if (!blocks.length) return '';
+  // reading order: columns left to right (blocks whose left edges are close share a column), then top to bottom
+  const colW = Math.max(...blocks.map(b => b.w)) * 0.5;
+  blocks.sort((a, b) => (Math.round(a.x / colW) - Math.round(b.x / colW)) || (a.y - b.y));
+  return blocks.map(b => b.text).join('\n\n').slice(0, 12000);
+}
+// Every page of the same issue, so a reader can turn the pages
+async function issuePages(r) {
+  const issue = (r.segmentof || [])[0] || (r.url || '').split('?')[0];
+  if (!issue) return [];
+  const d = await locFile(`${issue.replace(/^http:/, 'https:')}${issue.includes('?') ? '&' : '?'}fo=json`, 'text', 45000);
+  const ids = [...new Set([...String(d).matchAll(/service:ndnp:[\w:.-]+?:\d{4}(?=\/|")/g)].map(m => m[0]))];
+  return ids.sort().slice(0, 40).map(id => `https://tile.loc.gov/image-services/iiif/${id}`);
+}
+
+// ── Pictures, kept on our own server ──────────────────────────────────────
+// The Library's image server is slow for big crops and sometimes refuses a burst. Pictures are fetched once (during
+// the nightly build, or the first time someone opens them), kept on disk, and served from here.
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
+const IMG_DIR = path.join(os.tmpdir(), 'pable-np-img');
+try { fs.mkdirSync(IMG_DIR, { recursive: true }); } catch (_) {}
+const IMG_OK = /^https:\/\/tile\.loc\.gov\/image-services\/iiif\/service:ndnp:[\w:.-]+\/(full|pct:[\d.,]+)\/(!\d+,\d+|pct:[\d.]+|\d+,)\/0\/default\.jpg$/;
+const imgFile = u => path.join(IMG_DIR, crypto.createHash('sha1').update(u).digest('hex') + '.jpg');
+const imgBusy = new Map();
+async function cachedImage(u) {
+  if (!IMG_OK.test(u)) return null;
+  const f = imgFile(u);
+  try { return fs.readFileSync(f); } catch (_) {}
+  if (imgBusy.has(u)) return imgBusy.get(u);
+  const p = (async () => {
+    const r = await locFile(u, 'buffer', 90000);
+    if (!/^image\//.test(r.type) || !r.data?.length) throw new Error('not an image');
+    try { fs.writeFileSync(f, r.data); } catch (_) {}
+    // keep the folder from growing without end: about 600 pictures
+    try { const all = fs.readdirSync(IMG_DIR); if (all.length > 600) all.map(n => ({ n, t: fs.statSync(path.join(IMG_DIR, n)).mtimeMs })).sort((a, b) => a.t - b.t).slice(0, all.length - 500).forEach(x => fs.unlinkSync(path.join(IMG_DIR, x.n))); } catch (_) {}
+    return r.data;
+  })().finally(() => imgBusy.delete(u));
+  imgBusy.set(u, p);
+  return p;
+}
+// The sizes the page asks for (kept in step with newsImg() in public/app.js)
+function npImageUrls(p) {
+  if (!p.iiif) return [];
+  const out = [`${p.iiif}/full/!1200,1800/0/default.jpg`];
+  if (p.region) { const r = p.region; out.unshift(`${p.iiif}/pct:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}/!1400,1400/0/default.jpg`); }
+  return out;
+}
+async function warmImages(papers) {
+  for (const p of papers) for (const u of npImageUrls(p)) { try { await cachedImage(u); } catch (_) {} }
+}
+
 // ── Public: papers that report this event ─────────────────────────────────
 // ev: { year, month, day, title (Wikipedia page title), text (event sentence), people: [names] }
 async function newspapersFor(ev, { max = 5, debug = null } = {}) {
@@ -206,17 +297,25 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
         const entry = Object.values(resp)[0];
         const a = entry && analyze(entry, terms);
         if (!a) { debug?.push(`  skip ${key}: words not together`); continue; }
+        let article = '', pages = [];
+        const alto = altoUrl(r.word_coordinates_url);
+        if (alto) { try { article = articleFromAlto(await locFile(alto, 'text', 45000), a.region); } catch (e) { debug?.push(`  text ${key}: ${e.message}`); } }
+        try { pages = await issuePages(r); } catch (e) { debug?.push(`  pages ${key}: ${e.message}`); }
+        const here = iiifBase(r);
         found.push({
+          article, pages, page: Math.max(0, pages.indexOf(here)),
           url: r.url, paper: paperName(r.title), place: [cap(r.location_city?.[0]), cap(r.location_state?.[0])].filter(Boolean).join(', '),
           date: prettyDate(r.date), isoDate: r.date, snippet: cleanSnippet(entry.relevant_snippet), iiif: iiifBase(r),
           hl: a.hl, region: a.region, score: a.score + (r.date === d0 ? 2 : 0), terms
         });
-        debug?.push(`  keep ${key}: ${a.hl.length} marks`);
+        debug?.push(`  keep ${key}: ${a.hl.length} marks, ${article.length} characters of text, ${pages.length} pages`);
       } catch (e) { debug?.push(`  words ${key}: ${e.message}`); }
     }
     if (found.length >= 2) break;      // the most precise query already worked
   }
-  return found.sort((a, b) => b.score - a.score || a.isoDate.localeCompare(b.isoDate)).slice(0, max);
+  const out = found.sort((a, b) => b.score - a.score || a.isoDate.localeCompare(b.isoDate)).slice(0, max);
+  if (!debug) await warmImages(out);            // nightly build: have the pictures ready before anyone asks
+  return out;
 }
 
 async function ping() {
@@ -237,4 +336,4 @@ async function ping() {
   return out;
 }
 
-module.exports = { newspapersFor, ping, _test: { analyze, queryTerms, dateRange, paperName, windowDays } };
+module.exports = { newspapersFor, ping, cachedImage, _test: { analyze, queryTerms, dateRange, paperName, windowDays, articleFromAlto, altoUrl } };

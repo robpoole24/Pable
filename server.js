@@ -1040,6 +1040,17 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Newspaper pictures, served from our own copy (fetched from the Library of Congress once, then kept)
+app.get('/api/np/img', async (req, res) => {
+  const u = String(req.query.u || '');
+  try {
+    const data = await newspapers.cachedImage(u);
+    if (!data) return res.status(400).end();
+    res.set('Content-Type', 'image/jpeg'); res.set('Cache-Control', 'public, max-age=604800, immutable');
+    res.end(data);
+  } catch (e) { res.status(502).end(); }
+});
+
 // Admin test: what newspapers would Pable show for an event? e.g. ?title=Assassination_of_Abraham_Lincoln&year=1865&month=4&day=15&people=Abraham%20Lincoln
 app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
   try {
@@ -1049,7 +1060,7 @@ app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
       year: +q.year, month: +q.month, day: +q.day, title: q.title || '', text: q.text || String(q.title || '').replace(/_/g, ' '),
       people: String(q.people || '').split('|').filter(Boolean)
     }, { max: 5, debug });
-    res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, place: p.place, date: p.date, marks: p.hl.length, url: p.url, snippet: p.snippet })) });
+    res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, place: p.place, date: p.date, marks: p.hl.length, pages: (p.pages || []).length, textChars: (p.article || '').length, textStart: (p.article || '').slice(0, 300), url: p.url })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
