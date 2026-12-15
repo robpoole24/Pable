@@ -376,7 +376,7 @@ async function loadAllGoodies(ev) {
   // Pre-create ordered slots — goodies fill their slot when ready
   // This guarantees consistent order regardless of API response timing
   const GOODIE_ORDER = [
-    'g-video-curated', 'g-figures', 'g-images', 'g-met', 'g-artifacts',
+    'g-frontpage', 'g-video-curated', 'g-figures', 'g-images', 'g-met', 'g-artifacts',
     'g-coins', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
@@ -400,6 +400,12 @@ async function loadAllGoodies(ev) {
   // Render from pre-cached server-side goodies — no API calls needed
   const g = ev.goodies || {};
   const renderTasks = [];
+
+  // Period front page — built from what is already cached, no outside calls
+  try {
+    const fpHTML = (typeof frontPageHTML === 'function') ? frontPageHTML(ev, g, todayEvents) : '';
+    if (fpHTML) fillSlot('g-frontpage','🗞','Front Page of the Day', fpHTML, 'Imagined by Pable · Wikipedia · Wikimedia Commons');
+  } catch (e) { console.warn('front page', e); }
 
   // 0. Curated videos
   if (curated.videos?.length) renderTasks.push(loadCuratedVideos(grid, curated.videos));
