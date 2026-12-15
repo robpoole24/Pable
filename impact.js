@@ -15,10 +15,25 @@ const fetch = require('node-fetch');
 const UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
 const enc = encodeURIComponent;
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const errors = [];   // most recent failures, surfaced by diag()
+const note = (what, e) => { errors.unshift(`${what}: ${e.message}`.slice(0, 160)); if (errors.length > 12) errors.pop(); };
+
 async function getJSON(url) {
-  const r = await fetch(url, { timeout: 15000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
+  let last;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const r = await fetch(url, { timeout: 20000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      if (r.status === 404) { const e = new Error('HTTP 404'); e.status = 404; throw e; }       // no data: not worth retrying
+      if (r.status === 429 || r.status >= 500) {
+        const wait = Math.min(+r.headers.get('retry-after') * 1000 || 800 * 2 ** attempt, 8000);
+        last = new Error(`HTTP ${r.status}`); await sleep(wait); continue;
+      }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json();
+    } catch (e) { if (e.status === 404) throw e; last = e; await sleep(500 * (attempt + 1)); }
+  }
+  throw last;
 }
 
 async function pool(items, n, fn) {
@@ -39,8 +54,10 @@ function viewRange(now = new Date()) {
 
 async function yearViews(title, get = getJSON, now) {
   const [a, b] = viewRange(now);
-  const d = await get(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${enc(title)}/monthly/${a}/${b}`);
-  return (d.items || []).reduce((s, x) => s + (x.views || 0), 0);
+  try {
+    const d = await get(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${enc(title)}/monthly/${a}/${b}`);
+    return (d.items || []).reduce((s, x) => s + (x.views || 0), 0);
+  } catch (e) { if (e.status === 404) return 0; note(`views ${title}`, e); throw e; }
 }
 
 // Sitelinks that are real Wikipedia language editions (not Commons, Wikidata, Meta …)
@@ -50,10 +67,12 @@ const isLangWiki = k => /^[a-z_]+wiki$/.test(k) && !NOT_LANG.has(k);
 // title -> number of Wikipedia language editions
 async function languageCounts(titles, get = getJSON) {
   const result = new Map();
-  for (let i = 0; i < titles.length; i += 40) {
-    const batch = titles.slice(i, i + 40);
+  for (let i = 0; i < titles.length; i += 25) {
+    const batch = titles.slice(i, i + 25);
     const spaced = batch.map(t => t.replace(/_/g, ' '));
-    const q = await get(`https://en.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json&formatversion=2&titles=${enc(spaced.join('|'))}`);
+    let q, w;
+    try {
+    q = await get(`https://en.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json&formatversion=2&titles=${enc(spaced.join('|'))}`);
     const norm = new Map((q.query?.normalized || []).map(x => [x.from, x.to]));
     const redir = new Map((q.query?.redirects || []).map(x => [x.from, x.to]));
     const qidByTitle = new Map((q.query?.pages || []).map(p => [p.title, p.pageprops?.wikibase_item]));
@@ -64,11 +83,12 @@ async function languageCounts(titles, get = getJSON) {
     });
     const qids = [...new Set(qidFor.values())];
     if (!qids.length) continue;
-    const w = await get(`https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks&format=json&ids=${qids.join('|')}`);
+    w = await get(`https://www.wikidata.org/w/api.php?action=wbgetentities&props=sitelinks&format=json&ids=${qids.join('|')}`);
     for (const [orig, qid] of qidFor) {
       const links = w.entities?.[qid]?.sitelinks || {};
       result.set(orig, Object.keys(links).filter(isLangWiki).length);
     }
+    } catch (e) { note('languages batch', e); }
   }
   return result;
 }
@@ -82,7 +102,7 @@ async function impactScores(events, { get = getJSON, now } = {}) {
   const wanted = [...new Set(events.flatMap(ev => [titleOf(ev, 0), titleOf(ev, 1)]).filter(Boolean))];
   const [langs, views] = await Promise.all([
     languageCounts(wanted, get).catch(() => new Map()),
-    pool(wanted, 8, t => yearViews(t, get, now)).then(arr => new Map(wanted.map((t, i) => [t, arr[i]])))
+    pool(wanted, 3, t => yearViews(t, get, now)).then(arr => new Map(wanted.map((t, i) => [t, arr[i]])))
   ]);
   const one = t => (t && (views.get(t) != null || langs.has(t)))
     ? { views: views.get(t) ?? 0, langs: langs.get(t) ?? 0, score: blend(views.get(t), langs.get(t)) } : null;
@@ -94,6 +114,7 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     const score = (a ? a.score : 0) + (b ? 0.2 * b.score : 0);
     out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null });
   }
+  out.diag = { titlesAsked: wanted.length, viewsFound: [...views.values()].filter(v => v != null).length, languagesFound: langs.size, recentErrors: errors.slice(0, 6) };
   return out;
 }
 
