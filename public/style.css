@@ -1134,3 +1134,15 @@ body.modal-open { overflow: hidden; }
 .rt-card-meta{font-size:.85rem;color:var(--ink-light);margin-top:6px}
 .rt-card ol{margin:6px 0 0;padding-left:20px;line-height:1.5}
 .rt-card-src{font-size:.68rem;color:var(--ink-light);margin-top:6px}
+
+/* ── v7.7 Front page at the top of the event ─────────────────────────── */
+.view-switch{display:flex;gap:6px;margin:0 0 12px}
+.vs-btn{background:transparent;border:1px solid var(--gold-dark);color:var(--ink-light);border-radius:999px;font:inherit;font-size:.88rem;padding:5px 14px;min-height:34px;cursor:pointer}
+.vs-btn[aria-pressed="true"]{background:#f0dcae;border-color:var(--brown);color:var(--ink)}
+.fp-lead[hidden],.plain-article[hidden]{display:none}
+.fp-lead .frontpage{margin:0 0 6px}
+.fp-headline.fp-long{font-size:clamp(1.15rem,3.2vw,1.75rem)}
+/* easy-read on the front page: one roomy column */
+.event-summary.rt-easy .fp-cols{column-count:1}
+.event-summary.rt-easy .fp-figure{float:none;width:100%;margin:0 0 10px}
+.event-summary.rt-easy .fp-cols p{text-align:left;hyphens:manual}

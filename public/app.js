@@ -257,6 +257,12 @@ function openEvent(ev, pushHistory = true) {
           <figcaption>${escH(title)} · Wikipedia</figcaption>
         </figure>` : '';
 
+  // The story opens as the period front page (the same Wikipedia text, set like a newspaper); the plain article is one tap away
+  let fpTop = '';
+  try { fpTop = (typeof frontPageHTML === 'function') ? frontPageHTML(ev, {}, todayEvents) : ''; } catch (e) { console.warn('front page', e); }
+  let viewPref = 'paper';
+  try { viewPref = localStorage.getItem('pable_view') === 'plain' ? 'plain' : 'paper'; } catch (_) {}
+
   document.getElementById('main-content').innerHTML = `
     <div class="event-expanded">
       <div class="event-expanded-header">
@@ -269,7 +275,13 @@ function openEvent(ev, pushHistory = true) {
         <aside class="video-rail" id="video-rail" aria-label="Videos about this event" hidden></aside>
         <div class="event-main">
           <div class="read-tools" id="read-tools" role="region" aria-label="Reading tools" hidden></div>
+          ${fpTop ? `<div class="view-switch" role="group" aria-label="How to show the story">
+            <button type="button" class="vs-btn" data-view="paper" aria-pressed="${viewPref === 'paper'}">📰 Front page</button>
+            <button type="button" class="vs-btn" data-view="plain" aria-pressed="${viewPref !== 'paper'}">📄 Plain article</button>
+          </div>` : ''}
           <div class="event-summary" id="event-summary">
+            ${fpTop ? `<div class="fp-lead" id="fp-lead"${viewPref === 'paper' ? '' : ' hidden'}>${fpTop}</div>` : ''}
+            <div class="plain-article" id="plain-article"${fpTop && viewPref === 'paper' ? ' hidden' : ''}>
             ${ev.curated?.context ? `<div class="curated-context">${ev.curated.context}</div>` : ''}
             ${figure}
             ${ev.infoboxMapUrl ? `
@@ -279,6 +291,7 @@ function openEvent(ev, pushHistory = true) {
               </div>` : ''}
             ${paragraphs.map(p=>`<p>${p}</p>`).join('')}
             ${wikiUrl ? `<a class="wiki-link" href="${wikiUrl}" target="_blank" rel="noopener">Full Wikipedia article →</a>` : ''}
+            </div>
           </div>
           <div class="seal-wrapper">
             <div id="wax-seal" class="seal-img-wrap">
@@ -295,7 +308,23 @@ function openEvent(ev, pushHistory = true) {
   // Videos are cached server-side, so the rail can fill in right away (before the seal is broken)
   getGoodies(ev).then(g => { if (selectedEvent === ev || selectedEvent?._cacheIndex === ev._cacheIndex) renderVideoRail(g, ev); });
 
-  try { ReadTools.mount(document.getElementById('read-tools'), document.getElementById('event-summary')); } catch (e) { console.warn('read tools', e); }
+  const mountTools = () => { try { ReadTools.mount(document.getElementById('read-tools'), document.getElementById('event-summary')); } catch (e) { console.warn('read tools', e); } };
+  mountTools();
+  document.querySelectorAll('.view-switch .vs-btn').forEach(b => b.addEventListener('click', () => {
+    const v = b.dataset.view;
+    try { localStorage.setItem('pable_view', v); } catch (_) {}
+    document.getElementById('fp-lead').hidden = v !== 'paper';
+    document.getElementById('plain-article').hidden = v === 'paper';
+    document.querySelectorAll('.view-switch .vs-btn').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.view === v)));
+    mountTools();
+  }));
+  // when the cached goodies arrive, point the front page at the real newspapers (if there are any)
+  if (fpTop) getGoodies(ev).then(g => {
+    const n = g && g.newspapers ? g.newspapers.length : 0;
+    const boxes = document.querySelector('#fp-lead .fp-boxes');
+    if (!n || !boxes || boxes.querySelector('.fp-real') || selectedEvent !== ev) return;
+    boxes.insertAdjacentHTML('beforeend', `<section class="fp-box fp-real"><h5>The real coverage</h5><p>${n} actual newspaper page${n > 1 ? 's' : ''} from the days that followed ${n > 1 ? 'are' : 'is'} in the Historic Newspapers section, once you break the seal.</p></section>`);
+  });
 
   document.getElementById('back-btn').addEventListener('click', () => {
     try { ReadTools.stop(); } catch (_) {}
@@ -381,7 +410,7 @@ async function loadAllGoodies(ev) {
   // Pre-create ordered slots — goodies fill their slot when ready
   // This guarantees consistent order regardless of API response timing
   const GOODIE_ORDER = [
-    'g-frontpage', 'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-met', 'g-artifacts',
+    'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-met', 'g-artifacts',
     'g-coins', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
@@ -405,12 +434,6 @@ async function loadAllGoodies(ev) {
   // Render from pre-cached server-side goodies — no API calls needed
   const g = ev.goodies || {};
   const renderTasks = [];
-
-  // Period front page — built from what is already cached, no outside calls
-  try {
-    const fpHTML = (typeof frontPageHTML === 'function') ? frontPageHTML(ev, g, todayEvents) : '';
-    if (fpHTML) fillSlot('g-frontpage','🗞','Front Page of the Day', fpHTML, 'Imagined by Pable · Wikipedia · Wikimedia Commons');
-  } catch (e) { console.warn('front page', e); }
 
   // 0. Curated videos
   if (curated.videos?.length) renderTasks.push(loadCuratedVideos(grid, curated.videos));

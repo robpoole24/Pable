@@ -38,14 +38,35 @@
     return `${wd}${MONTHS[m]} ${d}, ${year}`;
   }
 
-  function headline(text) {
+  // Long headlines read better split: "World War II: The Battle of ..." → kicker "World War II", headline the rest
+  function splitHeadline(text) {
     let t = String(text || '').replace(/\[\[.*?\]\]/g, '').replace(/\s+/g, ' ').trim().replace(/[.]+$/, '');
-    if (t.length > 96) { t = t.slice(0, 96); t = t.slice(0, t.lastIndexOf(' ')) + '…'; }
-    return t;
+    let kicker = '';
+    const m = /^([^:]{3,40}):\s+(.{12,})$/.exec(t);
+    if (m) { kicker = m[1]; t = m[2]; }
+    if (t.length > 130) { t = t.slice(0, 130); t = t.slice(0, t.lastIndexOf(' ')) + '…'; }
+    return { kicker, text: t };
+  }
+  function headline(text) { return splitHeadline(text).text; }
+  // Whole sentences only, so a story never starts mid-word. "St.", "c." and initials don't end a sentence.
+  const NOT_END = /(?:^|\s)(?:St|Mt|Mr|Mrs|Ms|Dr|Jr|Sr|Gen|Col|Capt|Lt|Sgt|Gov|Sen|No|vs|etc|c|ca|[A-Z])\.$/;
+  function sentences(text) {
+    const parts = String(text || '').replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+["'”’)]*(?=\s|$)|[^.!?]+$/g) || [];
+    const out = [];
+    for (const p of parts) { if (out.length && NOT_END.test(out[out.length - 1].trim())) out[out.length - 1] += p; else out.push(p); }
+    return out.map(x => x.trim()).filter(Boolean);
+  }
+  // The deck: as many whole sentences as fit (at least one); the story picks up at the next sentence
+  function splitLede(par, max) {
+    const ss = sentences(par);
+    let n = 1, len = (ss[0] || '').length;
+    while (n < ss.length && n < 2 && len + 1 + ss[n].length <= max) { len += 1 + ss[n].length; n++; }
+    let deck = ss.slice(0, n).join(' ');
+    if (deck.length > max + 120) { deck = deck.slice(0, max); deck = deck.slice(0, deck.lastIndexOf(' ')) + '…'; }
+    return { deck, rest: ss.slice(n).join(' ') };
   }
   function firstSentences(text, n, max) {
-    const s = String(text || '').replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+(?=\s|$)/g) || [String(text || '')];
-    let out = s.slice(0, n).join(' ').trim();
+    let out = sentences(text).slice(0, n).join(' ');
     if (out.length > max) { out = out.slice(0, max); out = out.slice(0, out.lastIndexOf(' ')) + '…'; }
     return out;
   }
@@ -59,8 +80,10 @@
     const paras = full.split(/\n+/).map(p => p.trim()).filter(p => p.length > 60);
     if (!title || !paras.length) return '';                      // nothing real to print → no page
 
-    const lede = firstSentences(paras[0], 2, 320);
-    const rest = paras.slice(0, 5).map((p, i) => i === 0 ? p.slice(lede.length).trim() : p).filter(p => p.length > 40);
+    const { deck: lede, rest: firstRest } = splitLede(paras[0], 320);
+    // the drop cap always starts a new sentence at the start of a paragraph
+    const rest = [firstRest, ...paras.slice(1, 5)].map(p => p.trim()).filter(p => p.length > 40 && /^[“"'‘(]?[A-Z0-9]/.test(p));
+    const hl = splitHeadline(title);
     const img = (ev.pages?.[0]?.originalimage?.source || ev.pages?.[0]?.thumbnail?.source || '').replace(/\/(\d+)px-/, (m, w) => `/${Math.max(+w, 640)}px-`);
     const people = (ev.peopleSummaries || []).filter(p => p && p.name && p.extract).slice(0, 3);
     const alsoList = (others || []).filter(o => o && o.year && o.text && !(String(o.year) === String(ev.year) && String(o.text) === String(ev.text))).slice(0, 4);
@@ -72,8 +95,8 @@
       <div class="fp-top"><span>${esc(st.tag)}</span><span>${esc(dateLine(year))}</span><span>${esc(st.price)}</span></div>
       <h3 class="fp-masthead">${esc(st.name)}</h3>
       <div class="fp-rule"></div>
-      <div class="fp-kicker">Special report</div>
-      <h4 class="fp-headline">${esc(headline(title))}</h4>
+      <div class="fp-kicker">${esc(hl.kicker || 'Special report')}</div>
+      <h4 class="fp-headline${hl.text.length > 80 ? ' fp-long' : ''}">${esc(hl.text)}</h4>
       <p class="fp-deck">${esc(lede)}</p>
       <div class="fp-body">
         ${img ? `<figure class="fp-figure"><img src="${esc(toHttps(img))}" alt="${esc(title)}" loading="lazy" onerror="this.closest('figure').remove()"/><figcaption>${esc(headline(title))}. Image: Wikimedia Commons</figcaption></figure>` : ''}

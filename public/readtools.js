@@ -305,8 +305,10 @@
   // ── attach to an event page ──
   function mount(toolsEl, contentEl) {
     stop(); closeCard(); S.tools = toolsEl; S.content = contentEl; S.from = null; S.active = null;
-    const els = [...contentEl.querySelectorAll('.curated-context, p')].filter(e => !e.closest('.event-figure, .infobox-map-wrap') && e.textContent.trim().length > 20);
-    S.paras = els.map(el => ({ el, text: el.textContent, words: [], chunks: null }));
+    // only what's on screen (the front page or the plain article), headline included
+    const els = [...contentEl.querySelectorAll('.curated-context, .fp-headline, p')]
+      .filter(e => !e.closest('.event-figure, .infobox-map-wrap, .fp-figure, [hidden]') && e.textContent.trim().length > 20);
+    S.paras = els.map(el => { if (el.dataset.rtText == null) el.dataset.rtText = el.textContent; return { el, text: el.dataset.rtText, words: [], chunks: null }; });
     if (!S.paras.length) { toolsEl.hidden = true; return; }
     toolsEl.hidden = false; toolsEl.innerHTML = barHTML(); applyLook();
     renderAll();
@@ -326,7 +328,7 @@
     });
     q('#rt-panel').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act); });
     q('#rt-panel').addEventListener('input', e => { if (e.target.id === 'rt-range') { S.size = +e.target.value; applyLook(); save(); const px = q('#rt-panel .rt-px'); if (px) px.textContent = S.size + 'px'; } });
-    contentEl.addEventListener('click', e => { const w = e.target.closest('.rt-w'); if (w) onWordTap(w); });
+    if (!contentEl._rtBound) { contentEl._rtBound = true; contentEl.addEventListener('click', e => { const w = e.target.closest('.rt-w'); if (w) onWordTap(w); }); }
   }
 
   window.ReadTools = { mount, stop: () => { stop(); closeCard(); } };
