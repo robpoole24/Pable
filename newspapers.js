@@ -24,13 +24,13 @@ const GAP_MS = 800;
 
 // ── Rate-limited GET (serialised across the whole process) ────────────────
 let chain = Promise.resolve();
-function locGet(url, tries = 3) {
+function locGet(url, tries = 2, timeoutMs = 60000) {
   const run = async () => {
     let last;
     for (let i = 0; i < tries; i++) {
       await sleep(GAP_MS);
       try {
-        const r = await fetch(url, { timeout: 25000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+        const r = await fetch(url, { timeout: timeoutMs, headers: { 'User-Agent': UA, Accept: 'application/json' } });
         if (r.status === 429) { await sleep(Math.min((+r.headers.get('retry-after') || 30) * 1000, 90000)); last = new Error('HTTP 429'); continue; }
         if (r.status >= 500) { last = new Error(`HTTP ${r.status}`); await sleep(2000 * (i + 1)); continue; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -158,7 +158,7 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
     if (found.length >= max) break;
     let results = [];
     try {
-      const d = await locGet(`https://www.loc.gov/collections/chronicling-america/?q=${enc(terms.join(' '))}&dates=${d0}/${d1}&fo=json&c=10&at=results`);
+      const d = await locGet(`https://www.loc.gov/collections/chronicling-america/?q=${enc(terms.join(' '))}&dates=${d0}/${d1}&fo=json&c=10&dl=page&at=results,pagination`);
       results = d.results || [];
     } catch (e) { debug?.push(`search ${terms.join('+')}: ${e.message}`); continue; }
     debug?.push(`search ${terms.join('+')} ${d0}..${d1}: ${results.length} pages`);
@@ -186,4 +186,22 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
   return found.sort((a, b) => b.score - a.score || a.isoDate.localeCompare(b.isoDate)).slice(0, max);
 }
 
-module.exports = { newspapersFor, _test: { analyze, queryTerms, dateRange, paperName, windowDays } };
+async function ping() {
+  const variants = {
+    'tiny search (c=1, results only)': 'https://www.loc.gov/collections/chronicling-america/?q=lincoln&dates=1865-04-15/1865-04-25&fo=json&c=1&dl=page&at=results,pagination',
+    'same, no trimming':               'https://www.loc.gov/collections/chronicling-america/?q=lincoln&dates=1865-04-15/1865-04-25&fo=json&c=1',
+    'site root':                       'https://www.loc.gov/?fo=json&at=pagination'
+  };
+  const out = {};
+  for (const [name, url] of Object.entries(variants)) {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(url, { timeout: 40000, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+      const body = await r.text();
+      out[name] = { status: r.status, ms: Date.now() - t0, bytes: body.length, retryAfter: r.headers.get('retry-after'), server: r.headers.get('server') };
+    } catch (e) { out[name] = { error: e.message.slice(0, 120), ms: Date.now() - t0 }; }
+  }
+  return out;
+}
+
+module.exports = { newspapersFor, ping, _test: { analyze, queryTerms, dateRange, paperName, windowDays } };

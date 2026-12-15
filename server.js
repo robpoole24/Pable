@@ -985,6 +985,11 @@ app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Admin: how fast does the Library of Congress answer THIS server?
+app.get('/api/newspapers/ping', requireAdmin, async (req, res) => {
+  try { res.json(await newspapers.ping()); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname,'public','index.html')));
