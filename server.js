@@ -9,6 +9,7 @@ require('dotenv').config();
 const { getCurated } = require('./curation');
 const sources = require('./sources');
 const { impactScores } = require('./impact');
+const newspapers = require('./newspapers');
 const music   = require('./music');
 const express = require('express');
 const fetch   = require('node-fetch');
@@ -364,17 +365,14 @@ async function fetchGoodiesForEvent(ev) {
     goodies.books = books.slice(0,8);
   } catch {}
 
-  // ── Newspapers ─────────────────────────────────────────────────────
+  // ── Newspapers — pages from the days right after the event that report it, with the story marked ──
   if (hasNewspaper) {
     try {
-      const startYear = Math.max(year-3, 1770);
-      const endYear   = Math.min(year+5, 1963);
-      const data = await apiFetch(`https://www.loc.gov/collections/chronicling-america/?andtext=${encodeURIComponent(pageTitle)}&start_date=${startYear}-01-01&end_date=${endYear}-12-31&fo=json`).catch(()=>({results:[]}));
-      goodies.newspapers = (data.results||[]).slice(0,4).map(r=>({
-        url:r.url, title:r.title, date:r.date, imageUrl:r.image_url?.[0]||null,
-        snippet:r.description?.[0]||null, partof:r.partof?.[0]||null
-      }));
-    } catch {}
+      const { mm, dd } = getMonthDayPacific();
+      goodies.newspapers = await newspapers.newspapersFor({
+        year, month: +mm, day: +dd, title: pageTitle, text: title, people: allPeople
+      }, { max: 5 });
+    } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
   }
 
   // ── Coins of the period (curated → Smithsonian NNC → The Met → Numista for rulers) ──
@@ -971,6 +969,19 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
       return { year: ev.year, page: ev.pages?.[0]?.title || null, score: im?.score ?? null, kind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
     }).sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
     res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, diagnostics: impact.diag, ranked: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin test: what newspapers would Pable show for an event? e.g. ?title=Assassination_of_Abraham_Lincoln&year=1865&month=4&day=15&people=Abraham%20Lincoln
+app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
+  try {
+    const debug = [];
+    const q = req.query;
+    const papers = await newspapers.newspapersFor({
+      year: +q.year, month: +q.month, day: +q.day, title: q.title || '', text: q.text || String(q.title || '').replace(/_/g, ' '),
+      people: String(q.people || '').split('|').filter(Boolean)
+    }, { max: 5, debug });
+    res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, place: p.place, date: p.date, marks: p.hl.length, url: p.url, snippet: p.snippet })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

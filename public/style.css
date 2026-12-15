@@ -1014,3 +1014,23 @@ body.modal-open { overflow: hidden; }
 .map-links { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
 .leaflet-control-layers { font-family: 'Courier Prime', monospace; font-size: 12px; }
 @media (max-width: 600px) { .live-map { height: 260px; } }
+
+/* ── Newsstand ─────────────────────────────────────────────────────────── */
+.newsstand:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+.ns-stage { display: flex; align-items: center; gap: 8px; }
+.ns-view { flex: 1; min-width: 0; }
+.ns-nav { flex: 0 0 auto; width: 40px; height: 64px; border: 1px solid var(--gold); background: var(--parchment-light); color: var(--brown); font-size: 30px; line-height: 1; cursor: pointer; border-radius: 2px; }
+.ns-nav:hover { background: var(--parchment-dark); }
+.ns-nav:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+.ns-page { margin: 0; text-align: center; }
+.ns-imgwrap { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--gold); background: #d9cdb4; box-shadow: 0 2px 8px rgba(44,26,14,.25); line-height: 0; }
+.ns-imgwrap img { max-width: 100%; max-height: 560px; width: auto; height: auto; display: block; filter: sepia(.25) contrast(1.05); }
+.ns-hl { position: absolute; background: rgba(255, 214, 0, .38); outline: 2px solid rgba(200, 120, 0, .75); mix-blend-mode: multiply; pointer-events: none; border-radius: 2px; }
+.ns-page figcaption { font-size: 13px; color: var(--ink-light); margin-top: 8px; line-height: 1.35; }
+.ns-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: center; margin-top: 10px; font-size: 12px; }
+.ns-count { color: var(--ink-light); }
+.ns-mode { font: inherit; padding: 3px 10px; border: 1px solid var(--gold); background: var(--parchment-light); color: var(--ink); cursor: pointer; }
+.ns-mode:first-child { border-radius: 12px 0 0 12px; } .ns-mode:last-child { border-radius: 0 12px 12px 0; border-left: 0; }
+.ns-mode[aria-pressed="true"] { background: var(--gold); font-weight: 700; }
+.ns-snippet { font-style: italic; font-size: 12px; color: var(--ink-light); margin-top: 8px; line-height: 1.4; text-align: center; }
+@media (max-width: 600px) { .ns-nav { width: 32px; height: 52px; font-size: 24px; } .ns-imgwrap img { max-height: 420px; } }

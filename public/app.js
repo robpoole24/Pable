@@ -468,18 +468,11 @@ async function loadAllGoodies(ev) {
     fillSlot('g-archive-audio','🔊','Voices & Recordings',html,'Internet Archive (archive.org)');
   }
 
-  // 7. Newspapers (cached)
+  // 7. Newspapers (cached) — a flip-through newsstand; the page about the event is highlighted when we know where it is
   if (g.newspapers?.length) {
-    const html = g.newspapers.map(r=>`
-      <div class="newspaper-item">
-        ${r.imageUrl?`<a href="${r.url||'#'}" target="_blank" class="newspaper-page-link">
-          <img src="${toHttps(r.imageUrl)}" class="newspaper-thumb" loading="lazy" onerror="this.style.display='none'"/>
-          <div class="newspaper-zoom">🔍 Click to read</div></a>`:''}
-        <div class="newspaper-title"><a href="${r.url||'#'}" target="_blank">${(r.title||'').substring(0,80)}</a></div>
-        <div class="newspaper-meta">${r.date||''} · ${r.partof||'Chronicling America'}</div>
-        ${r.snippet?`<div class="newspaper-snippet">${r.snippet.substring(0,160)}…</div>`:''}
-      </div>`).join('');
-    fillSlot('g-newspapers','📰','Historic Newspapers',html,'Chronicling America · Library of Congress · 1770–1963');
+    fillSlot('g-newspapers','📰','Historic Newspapers', newsstandHTML(g.newspapers),
+      'Chronicling America · Library of Congress · 1770–1963');
+    initNewsstands();
   }
 
   // 8. Primary sources (cached)
@@ -606,6 +599,78 @@ function getGoodies(ev) {
       .catch(() => { goodiesCache.delete(idx); return ev.goodies || {}; }));
   }
   return goodiesCache.get(idx);
+}
+
+// ─── NEWSSTAND ─────────────────────────────────────────────────────────
+// A paper: { url, paper, place, date, snippet,
+//            iiif,            // Library of Congress image service base for the page (optional)
+//            hl: [{x,y,w,h}], // where the event is mentioned, as fractions (0–1) of the page (optional)
+//            region: {x,y,w,h}, // the article's area as percentages of the page (optional)
+//            imageUrl }       // fallback picture for older cached items
+let newsPapers = [];
+function newsImg(p, mode) {
+  // mode 'article' = cropped to the story, 'page' = the whole page; both come from the LOC image service
+  if (!p.iiif) return { src: toHttps(p.imageUrl || ''), boxes: [] };
+  if (mode === 'article' && p.region) {
+    const r = p.region;
+    const boxes = (p.hl || []).map(h => ({ x: (h.x * 100 - r.x) / r.w * 100, y: (h.y * 100 - r.y) / r.h * 100, w: h.w * 10000 / r.w, h: h.h * 10000 / r.h }));
+    return { src: `${p.iiif}/pct:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}/pct:35/0/default.jpg`, boxes };
+  }
+  return { src: `${p.iiif}/full/pct:12.5/0/default.jpg`, boxes: (p.hl || []).map(h => ({ x: h.x * 100, y: h.y * 100, w: h.w * 100, h: h.h * 100 })) };
+}
+function newsstandHTML(papers) {
+  newsPapers = papers;
+  return `<div class="newsstand" data-i="0" data-mode="${papers[0]?.region ? 'article' : 'page'}">
+    <div class="ns-stage">
+      <button class="ns-nav ns-prev" aria-label="Previous newspaper">‹</button>
+      <div class="ns-view" id="ns-view" aria-live="polite"></div>
+      <button class="ns-nav ns-next" aria-label="Next newspaper">›</button>
+    </div>
+    <div class="ns-bar">
+      <span class="ns-count" id="ns-count"></span>
+      <span class="ns-modes" id="ns-modes">
+        <button class="ns-mode" data-mode="article">The story</button>
+        <button class="ns-mode" data-mode="page">Full page</button>
+      </span>
+      <a class="archive-link" id="ns-link" target="_blank" rel="noopener">Read at the Library of Congress →</a>
+    </div>
+    <div class="ns-snippet" id="ns-snippet"></div>
+  </div>`;
+}
+function renderNewsstand(root) {
+  const i = +root.dataset.i, mode = root.dataset.mode;
+  const p = newsPapers[i]; if (!p) return;
+  const useMode = (mode === 'article' && p.region) ? 'article' : 'page';
+  const { src, boxes } = newsImg(p, useMode);
+  const view = root.querySelector('#ns-view');
+  view.innerHTML = `
+    <figure class="ns-page">
+      <div class="ns-imgwrap">
+        <img src="${escH(src)}" alt="${escH(`${p.paper || 'Newspaper'}, ${p.date || ''}`)}" loading="lazy"/>
+        ${boxes.map(b => `<span class="ns-hl" style="left:${(b.x).toFixed(2)}%;top:${(b.y).toFixed(2)}%;width:${(b.w).toFixed(2)}%;height:${(b.h).toFixed(2)}%" aria-hidden="true"></span>`).join('')}
+      </div>
+      <figcaption><strong>${escH(p.paper || p.partof || (p.title || '').replace(/^Image \d+ of /, '') || 'Historic newspaper')}</strong>${p.place ? ' · ' + escH(p.place) : ''}${p.date ? ' · ' + escH(p.date) : ''}</figcaption>
+    </figure>`;
+  root.querySelector('#ns-count').textContent = `${i + 1} of ${newsPapers.length}`;
+  const link = root.querySelector('#ns-link'); link.href = p.url || '#'; link.style.display = p.url ? '' : 'none';
+  root.querySelector('#ns-snippet').textContent = p.snippet ? '…' + p.snippet.slice(0, 240) + '…' : '';
+  const modes = root.querySelector('#ns-modes');
+  modes.style.display = (p.iiif && p.region) ? '' : 'none';
+  modes.querySelectorAll('.ns-mode').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === useMode)));
+  const multi = newsPapers.length > 1;
+  root.querySelectorAll('.ns-nav').forEach(b => b.style.visibility = multi ? '' : 'hidden');
+}
+function initNewsstands() {
+  document.querySelectorAll('.newsstand').forEach(root => {
+    if (root.dataset.ready) return; root.dataset.ready = '1';
+    const go = d => { root.dataset.i = (+root.dataset.i + d + newsPapers.length) % newsPapers.length; renderNewsstand(root); };
+    root.querySelector('.ns-prev').addEventListener('click', () => go(-1));
+    root.querySelector('.ns-next').addEventListener('click', () => go(1));
+    root.querySelectorAll('.ns-mode').forEach(b => b.addEventListener('click', () => { root.dataset.mode = b.dataset.mode; renderNewsstand(root); }));
+    root.tabIndex = 0;
+    root.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); });
+    renderNewsstand(root);
+  });
 }
 
 // ─── VIDEO RAIL + MODAL PLAYER ─────────────────────────────────────────
