@@ -484,7 +484,7 @@ async function metObjects(ids) {
   return (await pool(ids, 6, id => getJSON(`${MET}/objects/${id}`))).filter(Boolean);
 }
 const metItem = (o, kind) => ({ url: o.primaryImageSmall, big: o.primaryImage, caption: [o.title, o.objectDate, o.culture || o.country].filter(Boolean).join(' · ').slice(0, 110),
-  source: 'The Met', link: o.objectURL, kind });
+  source: 'The Met', link: o.objectURL, kind, cls: [o.classification, o.objectName, o.department].filter(Boolean).join(' ') });
 
 const siMediaOf = d => d?.online_media?.media?.find(x => x.type === 'Images' || /image/i.test(x.type || ''));
 async function siItems(rows, kind, dbg) {
@@ -762,7 +762,22 @@ async function coinsFor(ctx, opts = {}) {
   }, { fresh: !!opts.fresh });
 }
 
+// Fine art (paintings, sculpture, drawings, prints, manuscripts) vs artifacts (tools, weapons, everyday objects)
+const ART_WORDS = /\b(paintings?|portrait|landscape|sculpture|statue|statuette|bust|relief|drawings?|prints?|engravings?|etchings?|woodcuts?|lithograph|fresco|mosaic|icon|miniature|illuminat\w*|manuscript|tapestry|photograph\w*|watercolou?r|sketch|mural|caricature|cartoon|map|panel|magazine|book|volume|broadside|letters?|certificates?|currency|banknotes?|poster|atlas|chart|plan|view)\b/i;
+const ARTIFACT_WORDS = /\b(swords?|daggers?|spears?|lances?|armou?r|helmets?|shields?|muskets?|pistols?|rifles?|guns?|cannons?|axes?|knives|knife|tools?|vessels?|jars?|bowls?|cups?|plates?|dish(?:es)?|pots?|lamps?|keys?|chests?|chairs?|tables?|cabinets?|clocks?|watch|textiles?|costume|dress|coat|waistcoat|buckles?|buttons?|bells?|bottles?|flasks?|jugs?|pitchers?|teapots?|tea ?sets?|spoons?|forks?|brooch(?:es)?|fibulae?|fibula|rings?|bracelets?|necklaces?|pendants?|combs?|toys?|mirrors?|seals?|trunks?|candlesticks?|furniture|tankards?|goblets?|pipes?|saddles?|stirrups?|spurs?|arrowheads?|bullas?|amphorae?|amphora|tiles?|mugs?|bowl|ewers?|trays?|boxes|box|pins?|needles?|scissors|hammers?|anvils?|powder horn|canteen|bayonet|sabre|saber|cutlass|halberd|crossbow|bow|arrow|chalice|censer|reliquary|casket|snuffbox|fan|glove|shoe|boot|hat|cap|bonnet|flag|banner|uniform|drum|fife|violin|lute|harp|flute|horn)\b/i;
+const FINE_ART_CLASS = /\b(paintings?|drawings?|prints?|sculpture|photographs?|manuscripts?|miniatures?|illuminated)\b/i;
+function artCategory(a) {
+  const title = String(a.caption || '').split(' · ')[0];
+  if (ARTIFACT_WORDS.test(title) && !ART_WORDS.test(title)) return 'artifact';
+  if (ART_WORDS.test(title)) return 'art';
+  if (FINE_ART_CLASS.test(a.cls || '')) return 'art';
+  return a.source === 'Europeana' ? 'art' : 'artifact';   // Europeana results are images (mostly pictures); other unlabelled museum objects are usually things people used
+}
 async function artFor(ctx, opts = {}) {
+  const items = await artForRaw(ctx, opts);
+  return items.map(a => ({ ...a, cat: a.cat || artCategory(a) }));
+}
+async function artForRaw(ctx, opts = {}) {
   const y = ctx.year;
   return topic('art', `v4|${ctx.key}|${y}`, async () => {
     const art = [];
@@ -837,4 +852,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

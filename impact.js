@@ -100,9 +100,11 @@ const blend = (views, langs) => 12 * Math.log10((views || 0) + 1) + 0.4 * Math.m
 // "Albania joins the UN" links to Albania — a huge page whatever happened that day — so such pages are discounted.
 const EVENT_LIKE = /\b(wars?|battles?|sieges?|treaty|treaties|massacre|shootings?|disasters?|tragedy|incident|expeditions?|eclipse|elections?|revolutions?|invasions?|crisis|earthquakes?|floods?|uprising|rebellion|coup|attacks?|bombings?|crash|famine|plague|conference|accord|declaration|crusade|campaign|flight|launch|mission|programs?|programme|conflicts?|movement|dam|explosion|fire|strike|trial|assassination|abdication|coronation|armistice|ceasefire|annexation|independence)\b/i;
 const PLACE_OR_ORG = /\b(country|sovereign state|u\.?s\.? state|state of the united states|province|capital|city in|city and|island|multinational|company|corporation|airline|agency|academy|institute|university|organi[sz]ation|newspaper|region|territory|county|state in)\b/i;
+const STRUCTURE = /\b(viaduct|bridge|tunnel|subway|metro|railway|railroad|canal|battleship|cruiser|ship|liner|airship|locomotive|skyscraper|tower|cathedral|airport|station)\b/i;
 function kindFactor(page) {
   const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;
   if (EVENT_LIKE.test(text)) return 1;
+  if (STRUCTURE.test(text)) return 0.85;   // a bridge, ship or building: the event (opening, launch, wreck) is its story
   if (PLACE_OR_ORG.test(page?.description || '')) return 0.5;
   return 0.65;                       // a person, a field, a thing: the event is one moment in a bigger subject
 }
@@ -125,7 +127,7 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     // Main article counts fully; a second linked article adds a little (it is often the place or a person)
     const fa = kindFactor(pageOf(ev, 0)), fb = kindFactor(pageOf(ev, 1));
     const score = (a ? a.score * fa : 0) + (b ? 0.2 * b.score * fb : 0);
-    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.5 ? 'place/org' : 'person/topic' });
+    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : 'person/topic' });
   }
   out.diag = { titlesAsked: wanted.length, viewsFound: [...views.values()].filter(v => v != null).length, languagesFound: langs.size, recentErrors: errors.slice(0, 6) };
   return out;

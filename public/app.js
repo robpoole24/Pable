@@ -376,7 +376,7 @@ async function loadAllGoodies(ev) {
   // Pre-create ordered slots — goodies fill their slot when ready
   // This guarantees consistent order regardless of API response timing
   const GOODIE_ORDER = [
-    'g-video-curated', 'g-figures', 'g-images', 'g-met',
+    'g-video-curated', 'g-figures', 'g-images', 'g-met', 'g-artifacts',
     'g-coins', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
@@ -419,10 +419,20 @@ async function loadAllGoodies(ev) {
     fillSlot('g-images','🖼','Images & Artwork',html,'Wikimedia Commons · DPLA · Smithsonian');
   }
 
-  // 2b. Art & artifacts of the period (cached)
+  // 2b. Art (paintings, sculpture, prints) and artifacts (tools, weapons, everyday objects) of the period (cached).
+  //     Each section only appears if it has something in it.
   if (g.art?.length) {
-    fillSlot('g-met','🏛️','Art & Artifacts of the Era', pictureGrid(g.art),
-      sourceList(g.art) + ' · public domain & open collections');
+    const isArt = a => (a.cat ? a.cat === 'art' : true);          // older caches have no category: treat as art
+    const fine = g.art.filter(isArt), things = g.art.filter(a => !isArt(a));
+    if (fine.length) {
+      fillSlot('g-met','🎨','Art of the Era', pictureGrid(fine),
+        sourceList(fine) + ' · paintings, sculpture, prints & manuscripts · public domain & open collections');
+    }
+    if (things.length) {
+      fillSlot('g-artifacts','🏺','Artifacts of the Era',
+        `<p class="goodie-context">Tools, weapons and everyday objects from the time and place.</p>${pictureGrid(things)}`,
+        sourceList(things) + ' · public domain & open collections');
+    }
   }
 
   // 3. Coins (cached)

@@ -543,20 +543,29 @@ async function buildDailyEvents() {
     return { ev: im ? { ...ev, impact: im } : ev, score: (im ? 1000 + im.score : 0) + scoreEvent(ev) / 1000 };
   }).sort((a,b)=>b.score-a.score);
 
-  // Most-significant first, but keep any one era from taking over (recent events get far more page views)
+  // Most-significant first — but history is not only recent: reserve a slot for the best event of each
+  // era before 1900 (page views favour recent events), and keep any one era from taking over.
   const ERA_CAP = 7;
+  const RESERVE_MIN = 55;   // impact score an old event needs to earn a reserved slot
+  const RESERVED_ERAS = ['ancient', 'early_medieval', 'medieval', 'renaissance', 'early_modern', 'modern'];
   const eraCounts = {};
   const selected  = [];
-  for (const { ev } of scored) {
-    if (selected.length >= 20) break;
-    const era = getEra(parseInt(ev.year)||0);
-    eraCounts[era] = eraCounts[era] || 0;
-    if (eraCounts[era] < ERA_CAP) { selected.push(ev); eraCounts[era]++; }
+  const take = ev => { const era = getEra(parseInt(ev.year)||0); selected.push(ev); eraCounts[era] = (eraCounts[era] || 0) + 1; };
+  for (const era of RESERVED_ERAS) {
+    const best = scored.find(({ ev }) => getEra(parseInt(ev.year)||0) === era && !selected.includes(ev));
+    if (best && (best.ev.impact?.score ?? 0) >= RESERVE_MIN) take(best.ev);   // only if it genuinely mattered
   }
   for (const { ev } of scored) {
     if (selected.length >= 20) break;
-    if (!selected.includes(ev)) selected.push(ev);
+    if (selected.includes(ev)) continue;
+    if ((eraCounts[getEra(parseInt(ev.year)||0)] || 0) < ERA_CAP) take(ev);
   }
+  for (const { ev } of scored) {
+    if (selected.length >= 20) break;
+    if (!selected.includes(ev)) take(ev);
+  }
+  // Show the chosen 20 by impact (the client also sorts by impact when scores are present)
+  selected.sort((a, b) => (b.impact?.score ?? -1) - (a.impact?.score ?? -1));
   console.log('Selected by impact:', selected.map(e => `${e.year} ${(e.pages?.[0]?.title||'').slice(0,30)} (${e.impact?.score ?? '–'})`).join(' | '));
 
   console.log(`Selected ${selected.length} events. Enriching (Wikipedia only)…`);
