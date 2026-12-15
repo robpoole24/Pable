@@ -320,6 +320,7 @@ const DEFAULT_CHANNELS = [
   'PLx2QMoA1Th9deXXbo7htq21CUPqEPPGuc:food:The Victorian Way (English Heritage):1837-1901',
   'PLUTu75NRI9mzbTjQiu3AvnoiD-b-Qhww4:food:Handed Down Kitchen:1910-1919',
   'PLUTu75NRI9mw69OuxxBbnRkgfNHs-5CVU:food:Handed Down Kitchen',
+  '@1940sCooking:food:1940s Cooking:1936-1955',
   // documentary / explainer channels: matched on event names and people
   '@KingsandGenerals', '@HistoriaCivilis', '@EpicHistoryTV', '@OverSimplified', '@ExtraHistory',
   '@HistoryMatters', '@TheArmchairHistorian', '@SimpleHistory', '@InvictaHistory', '@BazBattles',
@@ -328,16 +329,27 @@ const DEFAULT_CHANNELS = [
   '@WeirdHistory', '@AbsoluteHistory', '@HISTORY', '@HistoryHit', '@MarkFeltonProductions',
   '@Lindybeige', '@RealTimeHistory', '@Biographics', '@SmithsonianChannel',
   // movie-vs-reality channels: the event is usually named in the description, not the title
-  '@HistoryBuffs:commentary', '@DrunkHistory:commentary',
+  '@HistoryBuffs:commentary', '@DrunkHistory:commentary:Drunk History',
+  // Drunk History segments on other channels. The 5th field keeps only videos whose title or description says so.
+  // "v=VIDEOID" means "the channel that posted this video" (for channels whose @handle we don't know).
+  'PLD7nPL1U-R5pSwKIcVaIQrG5BnGMbHI5H:commentary:Drunk History (Comedy Central)',
+  'v=Wi8kGPaV2jU:commentary:Drunk History UK (Comedy Central UK)::drunk history',
+  '@funnyordie:commentary:Drunk History (Funny Or Die)::drunk history',
+  'PLRcB4n4CGcy80LeWmr3kc33A2t-yopjV4:commentary:Drunk History::drunk history',
+  'PLNMjaoAwa3q76U6JGXyU8du3bMqb1GZDw:commentary:Drunk History::drunk history',
 ];
 function channelList() {
   const raw = (process.env.PABLE_YT_CHANNELS || '').trim();
   return (raw ? raw.split(',') : DEFAULT_CHANNELS).map(s => s.trim()).filter(Boolean).map(s => {
-    const [first, kind, label, span] = s.split(':');
-    const m = /^(-?\d+)-(-?\d+)$/.exec(span || (/^\d+-\d+$/.test(label || '') ? label : '') || '');
+    const [first, kind, rawLabel, span, only] = s.split(':');
+    const label = rawLabel && !/^-?\d+--?\d+$/.test(rawLabel) ? rawLabel : '';
+    const m = /^(-?\d+)-(-?\d+)$/.exec(span || (/^\d+-\d+$/.test(rawLabel || '') ? rawLabel : '') || '');
     const era = m ? { from: +m[1], to: +m[2] } : null;
-    if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { handle: first, playlist: first, label: (label && !/^\d+-\d+$/.test(label)) ? label : first, kind: kind || 'history', era };
-    return { handle: first.startsWith('@') ? first : '@' + first, kind: kind || 'history', era };
+    const filter = only ? new RegExp('\\b' + only.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\b', 'i') : null;
+    const base = { kind: kind || 'history', era, label, only: filter };
+    if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { ...base, handle: first, playlist: first, label: label || first };
+    if (/^v=[\w-]{11}$/.test(first)) return { ...base, handle: first, fromVideo: first.slice(2) };
+    return { ...base, handle: first.startsWith('@') ? first : '@' + first };
   });
 }
 
@@ -348,7 +360,7 @@ let _catalogRun = null;
 async function loadCatalogs() {
   if (_catalogs) return _catalogs;
   const out = [];
-  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, kind: c.kind, era: c.era, label: c.label }); }
+  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, kind: c.kind, era: c.era, label: c.label, only: c.only }); }
   _catalogs = out;
   return out;
 }
@@ -366,7 +378,14 @@ function refreshCatalogs(force = false) {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);
         if (c.playlist) ch = { id: null, title: c.label, uploads: c.playlist, subs: null, views: null };
         else if (!ch || ch.subs === undefined) {
-          const d = await yt('channels', { part: 'snippet,contentDetails,statistics', forHandle: c.handle }, 1);
+          let lookup = { forHandle: c.handle };
+          if (c.fromVideo) {
+            const vd = await yt('videos', { part: 'snippet', id: c.fromVideo }, 1);
+            const cid = vd.items?.[0]?.snippet?.channelId;
+            if (!cid) { note('youtube channels', `${c.handle}: video not found`); report.push(`${c.handle}: video not found`); continue; }
+            lookup = { id: cid };
+          }
+          const d = await yt('channels', { part: 'snippet,contentDetails,statistics', ...lookup }, 1);
           const it = d.items?.[0];
           if (!it) { note('youtube channels', `${c.handle} not found — check the handle`); report.push(`${c.handle}: not found`); continue; }
           ch = { id: it.id, title: it.snippet?.title, uploads: it.contentDetails?.relatedPlaylists?.uploads,
@@ -380,6 +399,7 @@ function refreshCatalogs(force = false) {
             const s = it.snippet || {};
             const id = s.resourceId?.videoId;
             if (!id || /^(private|deleted) video$/i.test(s.title || '')) continue;
+            if (c.only && !c.only.test(`${s.title || ''} ${s.description || ''}`)) continue;   // e.g. only Drunk History on Comedy Central UK
             videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, 400) });
           }
           page = d.nextPageToken; if (!page) break;
@@ -455,7 +475,7 @@ function periodScore(text, ctx) {
 // "Fun History": entertaining takes (Weird History, History Buffs, Drunk History). They get their own slider.
 const FUN_CHANNEL = /weird history|history buffs|drunk history/i;
 const isFun = ch => ch.kind === 'commentary' || FUN_CHANNEL.test(`${ch.title || ''} ${ch.handle || ''}`);
-const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
+const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: (ch.label && !/^(PL|UU|OL|FL)/.test(ch.label) ? ch.label : '') || ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
 
 // Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
 // This is what finds "History Buffs: Braveheart" for the Battle of Stirling Bridge.
@@ -485,6 +505,7 @@ async function catalogMatches(ctx) {
     const into = funCh ? fun : direct;
     for (const v of ch.videos || []) {
       if (/#shorts?\b/i.test(v.t)) continue;
+      if (ch.only && !ch.only.test(`${v.t} ${v.d || ''}`)) continue;
       const ns = nameScore(v.t, ctx);
       if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx);
@@ -998,4 +1019,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
