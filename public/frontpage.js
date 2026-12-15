@@ -21,9 +21,15 @@
     return            { cls: 'fp-modern',   name: 'The Daily Record',   price: '',              tag: 'The day as it happened' };
   }
 
+  // Pable flips all its content at midnight Pacific (2:00 AM Central), so the front page uses that same date
+  function pacificMD() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'numeric', day: 'numeric' }).formatToParts(new Date());
+      return { m: +parts.find(p => p.type === 'month').value - 1, d: +parts.find(p => p.type === 'day').value };
+    } catch (_) { const n = new Date(); return { m: n.getMonth(), d: n.getDate() }; }
+  }
   function dateLine(year) {
-    const now = new Date();
-    const m = now.getMonth(), d = now.getDate();
+    const { m, d } = pacificMD();
     let wd = '';
     if (year >= 1800) {                    // weekday only where the calendar is unambiguous
       const dt = new Date(Date.UTC(2000, m, d)); dt.setUTCFullYear(year);
