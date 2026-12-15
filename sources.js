@@ -230,7 +230,10 @@ const BROAD_TITLE = /^(world war (i|ii|one|two)|(the )?(\w+ ){0,3}(war|wars|revo
 const EVENT_LIKE = /\b(battle|siege|campaign|offensive|operation|raid|landing|landings|sinking|treaty|massacre|uprising|bombing|attack on|invasion of|capture of|fall of|retreat|armistice|truce)\b/i;
 const SPEC_STOP = new Set(['army', 'armies', 'navy', 'forces', 'troops', 'fleet', 'empire', 'kingdom', 'republic', 'begins', 'ends', 'during', 'after', 'world',
   'their', 'there', 'which', 'against', 'between', 'under', 'invading', 'royal', 'imperial', 'united', 'states']);
-const stem = w => w.slice(0, Math.max(5, w.length - 3));
+// "serbian" → "serbi" (Serbia, Serbian); "hungarian" → "hungar" (Hungary); short words must match whole
+const stem = w => w.length >= 8 ? w.slice(0, w.length - 3) : w.length >= 7 ? w.slice(0, w.length - 2) : w;
+const DEMONYM_RE = /(ian|ish|ese|ean|ic|an)$/;
+const PREFIX_DEMONYM = new Set(['austro', 'anglo', 'franco', 'russo', 'sino', 'greco', 'italo']);
 // nationality words → the country, so a broad event still knows where it happened (for coins and the Met)
 const DEMONYM_COUNTRY = { serbian: 'Serbia', hungarian: 'Hungary', austrian: 'Austria', austro: 'Austria', german: 'Germany', prussian: 'Prussia',
   french: 'France', british: 'United Kingdom', english: 'England', russian: 'Russia', ottoman: 'Ottoman Empire', turkish: 'Turkey', italian: 'Italy',
@@ -255,8 +258,10 @@ function broadParts(ev, pageTitle) {
   const body = m ? m[2] : text;
   const titleWords = new Set(norm(pageTitle).split(' '));
   const words = body.split(/[\s,;:()–—-]+/).filter(w => /^[A-Z]/.test(w)).map(norm)
-    .filter(w => w.length >= 5 && !titleWords.has(w) && !SPEC_STOP.has(w) && !EVENT_STOP.has(w));
-  const specificNames = (ev.pages || []).slice(1).map(p => String(p.title || '').replace(/_/g, ' ')).filter(t => EVENT_LIKE.test(t));
+    .filter(w => w.length >= 5 && !titleWords.has(w) && !SPEC_STOP.has(w) && !EVENT_STOP.has(w) && !PREFIX_DEMONYM.has(w));
+  const year = parseInt(ev.year, 10) || 0;
+  const datedElsewhere = t => { const ys = [...t.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].map(m => +m[1]); return ys.length && ys.every(y => Math.abs(y - year) > 2); };
+  const specificNames = (ev.pages || []).slice(1).map(p => String(p.title || '').replace(/_/g, ' ')).filter(t => EVENT_LIKE.test(t) && !datedElsewhere(t));
   for (const mm of body.matchAll(/\b((?:Battle|Siege|Fall|Capture|Sack|Raid|Sinking) of (?:the )?[A-Z][\w'-]+(?: [A-Z][\w'-]+)?)/g)) specificNames.push(mm[1]);
   return { broad: true, specificNames: uniq(specificNames).slice(0, 4), specificWords: uniq(words).slice(0, 6), body, countries: countriesIn(body) };
 }
@@ -348,7 +353,7 @@ function channelList() {
     const m = /^(-?\d+)-(-?\d+)$/.exec(span || (/^\d+-\d+$/.test(rawLabel || '') ? rawLabel : '') || '');
     const era = m ? { from: +m[1], to: +m[2] } : null;
     const filter = only ? new RegExp('\\b' + only.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\b', 'i') : null;
-    const base = { kind: kind || 'history', era, label, only: filter };
+    const base = { kind: kind || 'history', era, label, only: filter, onlyText: only ? only.trim() : '' };
     if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { ...base, handle: first, playlist: first, label: label || first };
     if (/^v=[\w-]{11}$/.test(first)) return { ...base, handle: first, fromVideo: first.slice(2) };
     return { ...base, handle: first.startsWith('@') ? first : '@' + first };
@@ -375,7 +380,7 @@ function refreshCatalogs(force = false) {
     for (const c of channelList()) {
       const k = `pable:yt:cat:${c.handle.toLowerCase()}`;
       const cur = await rget(k);
-      if (!force && cur && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
+      if (!force && cur && cur.videos?.length && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
       try {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);
         if (c.playlist) ch = { id: null, title: c.label, uploads: c.playlist, subs: null, views: null };
@@ -395,7 +400,7 @@ function refreshCatalogs(force = false) {
           await rset(`pable:yt:chan:${c.handle.toLowerCase()}`, ch, 120 * 86400);
         }
         const videos = []; let page = '';
-        for (let n = 0; n < 80; n++) {
+        for (let n = 0; n < (c.only && !c.playlist ? 10 : 80); n++) {     // a filtered channel: its recent uploads, then a search (below)
           const d = await yt('playlistItems', { part: 'snippet', playlistId: ch.uploads, maxResults: 50, ...(page ? { pageToken: page } : {}) }, 1);
           for (const it of d.items || []) {
             const s = it.snippet || {};
@@ -405,6 +410,20 @@ function refreshCatalogs(force = false) {
             videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, 400) });
           }
           page = d.nextPageToken; if (!page) break;
+        }
+        // A big channel where we only want one show (Drunk History on Comedy Central UK): older segments sit past the
+        // uploads we read, so search the channel for the show by name (100 units a page, once a week, 3 pages at most)
+        if (c.only && !c.playlist && ch.id) {
+          let sp = '';
+          for (let n = 0; n < 3; n++) {
+            const d = await yt('search', { part: 'snippet', channelId: ch.id, q: c.onlyText, type: 'video', maxResults: 50, ...(sp ? { pageToken: sp } : {}) }, 100);
+            for (const it of d.items || []) {
+              const id = it.id?.videoId, sn = it.snippet || {};
+              if (!id || videos.some(v => v.id === id) || !c.only.test(`${sn.title || ''} ${sn.description || ''}`)) continue;
+              videos.push({ id, t: decode(sn.title), th: sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '', d: decode(sn.description || '').slice(0, 400) });
+            }
+            sp = d.nextPageToken; if (!sp) break;
+          }
         }
         await rset(k, { handle: c.handle, title: ch.title, subs: ch.subs ?? null, views: ch.views ?? null, at: Date.now(), videos }, 30 * 86400);
         report.push(`${c.handle}: ${videos.length}`);
@@ -438,9 +457,17 @@ function nameScore(text, ctx) {
   }
   if (ctx.broad && (ctx.specificWords || []).length) {
     const tokens = t.split(' ');
-    const spec = ctx.specificWords.some(w => tokens.some(x => x.length >= 4 && x.startsWith(stem(w))));
     const yearNear = [...t.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 2);
-    if (spec && (broadHit || yearNear)) s = Math.max(s, 15);
+    if (broadHit || yearNear) {
+      // a place (Belgrade) is the most specific; then the people the sentence is about (Serbian), then the rest
+      let dem = 0;
+      for (const w of ctx.specificWords) {
+        const isDem = DEMONYM_RE.test(w);
+        const hit = tokens.some(x => x.length >= 4 && (x === w || x.startsWith(stem(w))));
+        if (hit) s = Math.max(s, isDem ? (dem === 0 ? 15 : 13) : 18);
+        if (isDem) dem++;
+      }
+    }
   }
   const peopleOK = !ctx.eventWords?.length || ctx.eventWords.some(w => has(t, w));
   if (peopleOK) for (const p of ctx.peopleNames) {
@@ -481,10 +508,11 @@ const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: (ch.lab
 
 // Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
 // This is what finds "History Buffs: Braveheart" for the Battle of Stirling Bridge.
-function descScore(desc, ctx) {
+function descScore(desc, ctx, broadOK = true) {
   if (!desc) return 0;
   const t = norm(desc);
   for (const n of ctx.specificNames || []) if (has(t, norm(n))) return 8;
+  if (!broadOK) return 0;
   for (const n of ctx.eventNames) {
     const k = norm(n); if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) return 5;
     for (const a of aliasesOf(n)) if (has(t, a)) return 5;
@@ -508,23 +536,24 @@ async function catalogMatches(ctx) {
     for (const v of ch.videos || []) {
       if (/#shorts?\b/i.test(v.t)) continue;
       if (ch.only && !ch.only.test(`${v.t} ${v.d || ''}`)) continue;
+      const cooking = ch.kind === 'food' || ch.kind === 'life';
+      if (cooking) {
+        if (eraConflict(v.t, ctx.year)) continue;
+        const ns = nameScore(v.t, ctx);
+        if (ns >= 6) { period.push({ s: 6 + ns / 2, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', 6 + ns / 2) }); continue; }
+        if (ch.era && ctx.year >= ch.era.from && ctx.year <= ch.era.to) { period.push({ s: 6, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', 6) }); continue; }
+        if (ch.era) continue;                         // a dated playlist outside its years: never
+        const ps = periodScore(v.t, ctx);             // the title has to say the period
+        if (ps >= 4 && periodFits(v.t, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
+        continue;
+      }
       const ns = nameScore(v.t, ctx);
       if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
-      const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx);
+      const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx, ch.kind === 'commentary');
       if (ds && !eraConflict(v.t, ctx.year)) { into.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
       // fun channels: a segment dated to the event's own year ("The 1914 Christmas Truce")
       if (funCh && ctx.year >= 1500 && !eraConflict(v.t, ctx.year) && [...norm(v.t).matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 1)) {
         fun.push({ s: 4, subs: ch.subs || 0, v: fromCatalog(v, ch, 'year', 4) }); continue;
-      }
-      if (ch.kind === 'food' || ch.kind === 'life') {
-        const txt = v.t + ' ' + (v.d || '').slice(0, 120);
-        if (eraConflict(v.t, ctx.year)) continue;
-        // a playlist made for these years (Handed Down Kitchen's WWI recipes, The Victorian Way)
-        if (ch.era && ctx.year >= ch.era.from && ctx.year <= ch.era.to) { period.push({ s: 6, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', 6) }); continue; }
-        if (ch.era) continue;                         // a dated playlist outside its years: never
-        // the title has to say the period (a description mentioning "the 1950s" in passing isn't enough)
-        const ps = periodScore(v.t, ctx);
-        if (ps >= 4 && periodFits(v.t, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
       }
     }
   }
