@@ -247,6 +247,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       thumb:`https://img.youtube.com/vi/${v.id}/mqdefault.jpg`, why:'curated' }));
     goodies.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,12);
     goodies.periodVideos  = yt.periodVideos;
+    goodies.funVideos     = yt.funVideos || [];
     if (yt.pending) goodies._pending = { ...(goodies._pending||{}), youtube: true };
   } catch (e) { sources.note('youtube', e.message); }
 
@@ -334,12 +335,26 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     // Primary query: page title words (most specific to this event)
     // Secondary: key people — but only if pageTitle search finds nothing
     const pageTitleClean = pageTitle.replace(/_/g, ' ').replace(/,.*/, '').trim();
+    // A broad page ("World War I"): books about this event's own place or battle come first, then the war
+    const specQ = ctx.broad ? [...(ctx.specificNames || []), ...(ctx.countries || []).slice(0, 1).map(c => `${c} ${pageTitleClean}`)] : [];
     const queries = [...new Set([
+      ...specQ,
       pageTitleClean.split(' ').slice(0,4).join(' '),  // e.g. "United States Post Office"
       ...allPeople.slice(0,1)                           // e.g. "Benjamin Franklin" as fallback
     ])].filter(Boolean);
-    // Words that must appear in book title for it to be relevant
-    const topicWords = pageTitleClean.toLowerCase().split(/\s+/).filter(w=>w.length>4);
+    // A book fits when its title has the topic as whole words ("World War I", "WWI", "Great War"),
+    // never as part of another word ("War of the Worlds" is not about World War I)
+    const wordsOf = t => ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    const topicPhrases = [pageTitleClean, ...sources.aliasesOf(pageTitleClean)].map(x => wordsOf(x).trim()).filter(Boolean);
+    const topicWords = wordsOf(pageTitleClean).trim().split(' ').filter(w => w.length >= 4);
+    const bookFits = (title, q) => {
+      const t = wordsOf(title);
+      if (topicPhrases.some(ph => t.includes(' ' + ph + ' '))) return true;
+      if (sources.eraConflict(title, parseInt(ev.year) || 0)) return false;           // "World War II" books on a 1914 event
+      if (topicWords.length >= 2 && topicWords.every(w => t.includes(' ' + w + ' '))) return true;
+      const qw = wordsOf(q).trim().split(' ').filter(w => w.length >= 5);
+      return qw.length >= 2 && qw.every(w => t.includes(' ' + w + ' ') || t.includes(' ' + w.replace(/n$/, '') + ' '));
+    };
     let books = [];
     const seen = new Set();
 
@@ -349,17 +364,13 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       books.push({ ...b, source:'Curated' });
     }
 
-    for (const q of queries.slice(0,3)) {
+    for (const q of queries.slice(0,4)) {
       if (books.length >= 8) break;
       // Open Library
       const olData = await apiFetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,cover_i`).catch(()=>({docs:[]}));
       for (const b of (olData.docs||[])) {
         const t = (b.title||'').toLowerCase();
-        // Must match topic words OR query words — prevents off-topic results
-        const qwords = q.toLowerCase().split(/\s+/).filter(w=>w.length>4);
-        const matchesTopic = topicWords.length ? topicWords.some(w=>t.includes(w)) : true;
-        const matchesQuery = qwords.some(w=>t.includes(w));
-        if (!matchesTopic && !matchesQuery) continue;
+        if (!bookFits(b.title, q)) continue;
         if (seen.has(t)) continue; seen.add(t);
         books.push({ title:b.title, author:b.author_name?.[0]||'Unknown', year:b.first_publish_year,
           coverUrl:b.cover_i?`https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg`:null,
@@ -370,10 +381,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
         const gbData = await apiFetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=4&langRestrict=en&key=${booksKey}`).catch(()=>({items:[]}));
         for (const item of (gbData.items||[])) {
           const vol = item.volumeInfo, t=(vol.title||'').toLowerCase();
-          const qwords = q.toLowerCase().split(/\s+/).filter(w=>w.length>4);
-          const matchesTopic = topicWords.length ? topicWords.some(w=>t.includes(w)) : true;
-          const matchesQuery = qwords.some(w=>t.includes(w));
-          if (!matchesTopic && !matchesQuery) continue;
+          if (!bookFits(vol.title, q)) continue;
           if (seen.has(t)) continue; seen.add(t);
           books.push({ title:vol.title, author:vol.authors?.[0]||'Unknown',
             year:vol.publishedDate?.substring(0,4),
@@ -601,12 +609,13 @@ async function buildDailyEvents() {
 
 // Build and cache ALL goodies for all events — blocks until complete
 // This is the only place goodies are ever built. Never triggered by a user request.
-async function buildAndCacheAllGoodies(events, today) {
+async function buildAndCacheAllGoodies(events, today, { force = false } = {}) {
   const midnight = getPacificMidnight();
   const ttl = Math.max(Math.floor((midnight - new Date()) / 1000), 3600);
   // The Library of Congress search is slow (30–40 s each), so start every event's newspaper lookup now.
   // They share two polite lanes and finish while the rest of each event is being built.
   const alreadyBuilt = await Promise.all(events.map(async (_, i) => {
+    if (force) return false;
     try { const raw = await redis.get(`pable:goodies:${CACHE_VERSION}:${today}:${i}`); return !!(raw && JSON.parse(raw)._ready); } catch (_) { return false; }
   }));
   const paperJobs = events.map((ev, i) => {
@@ -617,7 +626,7 @@ async function buildAndCacheAllGoodies(events, today) {
   for (let i = 0; i < events.length; i++) {
     const ev        = events[i];
     const goodieKey = `pable:goodies:${CACHE_VERSION}:${today}:${i}`;
-    const existing  = await redis.get(goodieKey).catch(()=>null);
+    const existing  = force ? null : await redis.get(goodieKey).catch(()=>null);
     if (existing) {
       const g = JSON.parse(existing);
       if (g._ready) { console.log(`  [${i+1}/${events.length}] Already cached: ${ev.pages?.[0]?.title||ev.year}`); continue; }
@@ -734,6 +743,7 @@ async function retryPendingYouTube() {
       const curatedVids = (g.youtubeVideos||[]).filter(v => v.why === 'curated');
       g.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,12);
       g.periodVideos  = yt.periodVideos;
+      g.funVideos     = yt.funVideos || [];
       delete g._pending.youtube;
     }
     if (g._pending.music) {
@@ -839,7 +849,7 @@ app.get('/api/cache/status', async (req, res) => {
       results[key] = { count:events.length, ttl_seconds:ttl,
         hasCurated:!!sample?.curated, hasFullText:!!sample?.fullText,
         hasGoodies:!!sample?.goodies, hasYouTube:!!(sample?.goodies?.youtubeVideos?.length),
-        sampleTitle:sample?.pages?.[0]?.title||sample?.text?.substring(0,60) };
+        sampleTitle:sample?.pages?.[0]?.title||sample?.text?.substring(0,60), rebuildRunning: !!goodiesRebuild || buildInProgress };
     } else { results[key] = null; }
   }
   res.json(results);
@@ -867,6 +877,25 @@ app.post('/api/cache/clear', requireAdmin, async (req, res) => {
     res.json({ ok:true, built:events.length, ttl, ready:true,
       message:`All ${events.length} events and goodies fully cached.` });
   } catch (e) { res.status(500).json({ error:e.message }); }
+});
+
+// Rebuild today's goodies in the background, keeping today's 20 events and their order.
+// Returns at once; watch progress with GET /api/cache/status. Uses fresh YouTube quota for new searches.
+let goodiesRebuild = null;
+app.post('/api/cache/rebuild-goodies', requireAdmin, async (req, res) => {
+  if (!redis) return res.status(503).json({ error: 'Redis not connected' });
+  if (goodiesRebuild || buildInProgress) return res.json({ started: false, message: 'A build is already running. Check /api/cache/status.' });
+  const today = getTodayPacific();
+  const raw = await redis.get(`pable:events:${CACHE_VERSION}:${today}`).catch(() => null);
+  if (!raw) return res.status(409).json({ error: "Today's events aren't built yet." });
+  const events = JSON.parse(raw);
+  buildInProgress = true;          // the old goodies stay up until each event's new ones are saved
+  goodiesRebuild = (async () => {
+    try { await sources.refreshCatalogs().catch(e => sources.note('catalogues', e.message)); await buildAndCacheAllGoodies(events, today, { force: true }); }
+    catch (e) { console.error('Goodies rebuild failed:', e.message); }
+    finally { buildInProgress = false; goodiesRebuild = null; }
+  })();
+  res.json({ started: true, events: events.length, message: 'Rebuilding goodies for all events in the background (about 10–15 minutes). Pages fill in as each one finishes.' });
 });
 
 // Nuclear option — flush ALL today's cache keys and rebuild from scratch
@@ -939,7 +968,7 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
     out.art = { count: art.length, bySource: art.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), sample: art.slice(0,4).map(c=>c.caption) };
     if (req.query.yt === '1') {
       const yt = await sources.youtubeFor(ctx, { fresh: true });
-      out.youtube = { videos: yt.videos.map(v => `${v.rank ?? ''} ${v.title} — ${v.channel} [${v.why}]`), period: yt.periodVideos.map(v => `${v.title} — ${v.channel}`), pending: yt.pending };
+      out.youtube = { videos: yt.videos.map(v => `${v.rank ?? ''} ${v.title} — ${v.channel} [${v.why}]`), period: yt.periodVideos.map(v => `${v.title} — ${v.channel}`), fun: (yt.funVideos||[]).map(v => `${v.rank ?? ''} ${v.title} — ${v.channel} [${v.why}]`), pending: yt.pending };
     } else out.youtube = 'add &yt=1 to also test YouTube (uses up to 200 quota units)';
     out.status = await sources.status();
     res.json(out);

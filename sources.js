@@ -316,6 +316,10 @@ async function yt(path, params, units) {
 const DEFAULT_CHANNELS = [
   // food & daily life: matched on the period, not on names
   '@TastingHistory:food', '@Townsends:food', '@WeirdHistoryFood:food', '@HistoryinaGlass:food', 'PLCfyaSfs-7czFdk5KWbGEOiPNVK-WL4bq:food:A Taste of History with Walter Staib',
+  // playlists can carry the years they cover ("PL…:food:Label:1910-1920"): every video in them fits those years
+  'PLx2QMoA1Th9deXXbo7htq21CUPqEPPGuc:food:The Victorian Way (English Heritage):1837-1901',
+  'PLUTu75NRI9mzbTjQiu3AvnoiD-b-Qhww4:food:Handed Down Kitchen:1910-1919',
+  'PLUTu75NRI9mw69OuxxBbnRkgfNHs-5CVU:food:Handed Down Kitchen',
   // documentary / explainer channels: matched on event names and people
   '@KingsandGenerals', '@HistoriaCivilis', '@EpicHistoryTV', '@OverSimplified', '@ExtraHistory',
   '@HistoryMatters', '@TheArmchairHistorian', '@SimpleHistory', '@InvictaHistory', '@BazBattles',
@@ -329,9 +333,11 @@ const DEFAULT_CHANNELS = [
 function channelList() {
   const raw = (process.env.PABLE_YT_CHANNELS || '').trim();
   return (raw ? raw.split(',') : DEFAULT_CHANNELS).map(s => s.trim()).filter(Boolean).map(s => {
-    const [first, kind, label] = s.split(':');
-    if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { handle: first, playlist: first, label: label || first, kind: kind || 'history' };
-    return { handle: first.startsWith('@') ? first : '@' + first, kind: kind || 'history' };
+    const [first, kind, label, span] = s.split(':');
+    const m = /^(-?\d+)-(-?\d+)$/.exec(span || (/^\d+-\d+$/.test(label || '') ? label : '') || '');
+    const era = m ? { from: +m[1], to: +m[2] } : null;
+    if (/^(PL|UU|OL|FL)[\w-]{10,}$/.test(first)) return { handle: first, playlist: first, label: (label && !/^\d+-\d+$/.test(label)) ? label : first, kind: kind || 'history', era };
+    return { handle: first.startsWith('@') ? first : '@' + first, kind: kind || 'history', era };
   });
 }
 
@@ -342,7 +348,7 @@ let _catalogRun = null;
 async function loadCatalogs() {
   if (_catalogs) return _catalogs;
   const out = [];
-  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, kind: c.kind }); }
+  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, kind: c.kind, era: c.era, label: c.label }); }
   _catalogs = out;
   return out;
 }
@@ -446,6 +452,9 @@ function periodScore(text, ctx) {
   return s;
 }
 
+// "Fun History": entertaining takes (Weird History, History Buffs, Drunk History). They get their own slider.
+const FUN_CHANNEL = /weird history|history buffs|drunk history/i;
+const isFun = ch => ch.kind === 'commentary' || FUN_CHANNEL.test(`${ch.title || ''} ${ch.handle || ''}`);
 const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
 
 // Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
@@ -453,7 +462,11 @@ const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: ch.titl
 function descScore(desc, ctx) {
   if (!desc) return 0;
   const t = norm(desc);
-  for (const n of ctx.eventNames) { const k = norm(n); if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) return 5; }
+  for (const n of ctx.specificNames || []) if (has(t, norm(n))) return 8;
+  for (const n of ctx.eventNames) {
+    const k = norm(n); if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) return 5;
+    for (const a of aliasesOf(n)) if (has(t, a)) return 5;
+  }
   return 0;
 }
 
@@ -466,21 +479,35 @@ function periodFits(text, ctx) {
 
 async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
-  const direct = [], period = [];
+  const direct = [], period = [], fun = [];
   for (const ch of cats) {
+    const funCh = isFun(ch);
+    const into = funCh ? fun : direct;
     for (const v of ch.videos || []) {
+      if (/#shorts?\b/i.test(v.t)) continue;
       const ns = nameScore(v.t, ctx);
-      if (ns >= 6) { direct.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
+      if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx);
-      if (ds && !eraConflict(v.t, ctx.year)) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
+      if (ds && !eraConflict(v.t, ctx.year)) { into.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
+      // fun channels: a segment dated to the event's own year ("The 1914 Christmas Truce")
+      if (funCh && ctx.year >= 1500 && !eraConflict(v.t, ctx.year) && [...norm(v.t).matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 1)) {
+        fun.push({ s: 4, subs: ch.subs || 0, v: fromCatalog(v, ch, 'year', 4) }); continue;
+      }
       if (ch.kind === 'food' || ch.kind === 'life') {
-        const ps = periodScore(v.t + ' ' + (v.d || '').slice(0, 120), ctx);
-        if (ps >= 4 && !eraConflict(v.t, ctx.year) && periodFits(v.t + ' ' + (v.d || '').slice(0, 120), ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
+        const txt = v.t + ' ' + (v.d || '').slice(0, 120);
+        if (eraConflict(v.t, ctx.year)) continue;
+        // a playlist made for these years (Handed Down Kitchen's WWI recipes, The Victorian Way)
+        if (ch.era && ctx.year >= ch.era.from && ctx.year <= ch.era.to) { period.push({ s: 6, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', 6) }); continue; }
+        if (ch.era) continue;                         // a dated playlist outside its years: never
+        const ps = periodScore(txt, ctx);
+        if (ps >= 4 && periodFits(txt, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
       }
     }
   }
   const top = (a, n) => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs)).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
-  return { direct: top(direct, 10), period: top(period, 6) };
+  // a dated playlist can match dozens: keep the cooking slider varied (at most 4 from any one channel)
+  const varied = (list, n) => { const per = {}; return list.filter(v => (per[v.channel] = (per[v.channel] || 0) + 1) <= 4).slice(0, n); };
+  return { direct: top(direct, 10), period: varied(top(period, 40), 10), fun: top(fun, 10) };
 }
 
 // Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
@@ -524,8 +551,9 @@ const decode = (s) => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, 
 // Videos for one event → { videos, periodVideos, pending }
 async function youtubeFor(ctx, { fresh = false } = {}) {
   const run = async () => {
-    const { direct, period } = await catalogMatches(ctx);
+    const { direct, period, fun } = await catalogMatches(ctx);
     const videos = [...direct];
+    const funVideos = [...fun];
     let pending = false;
     const add = (items) => {
       for (const v of items) {
@@ -536,7 +564,9 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
         if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) continue;     // one-minute clips
         if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
         if (v.views != null && v.views < minViews()) continue;                 // barely watched
-        videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null, rank: sc });
+        const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null, rank: sc };
+        if (FUN_CHANNEL.test(v.channel || '')) { if (!funVideos.some(x => x.id === v.id)) funVideos.push(item); continue; }
+        videos.push(item);
       }
     };
     // a broad page ("World War I"): search for this event, not the whole war
@@ -553,11 +583,12 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     }
     videos.sort((a, b) => (b.rank || 0) - (a.rank || 0));               // specific at the front, general at the end
     videos.splice(12);
-    return { videos, periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 6), pending };
+    funVideos.sort((a, b) => (b.rank || 0) - (a.rank || 0));
+    return { videos, funVideos: funVideos.slice(0, 10), periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 10), pending };
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v3:yt:${norm(ctx.key).slice(0, 160)}`;
+  const k = `pable:topic:v4:yt:${norm(ctx.key).slice(0, 160)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -965,6 +996,6 @@ async function status() {
     recentProblems: problems.slice(0, 30) };
 }
 
-module.exports = { init, enrich, contextFor, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
+module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
   _test: { eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

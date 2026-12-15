@@ -1146,3 +1146,11 @@ body.modal-open { overflow: hidden; }
 .event-summary.rt-easy .fp-cols{column-count:1}
 .event-summary.rt-easy .fp-figure{float:none;width:100%;margin:0 0 10px}
 .event-summary.rt-easy .fp-cols p{text-align:left;hyphens:manual}
+
+/* ── v7.8 Fun History and Cooking sliders ───────────────────────────── */
+.vslider{position:relative;display:flex;align-items:center;gap:6px}
+.vslider-track{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin;padding:4px 2px 8px;flex:1}
+.vslider-card{flex:0 0 240px;scroll-snap-align:start}
+.vs-nav{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:1px solid var(--gold-dark);background:var(--parchment-light);color:var(--ink);font-size:1.3rem;line-height:1;cursor:pointer}
+.vs-nav:hover,.vs-nav:focus-visible{background:#f0dcae}
+@media (max-width:640px){.vs-nav{display:none}.vslider-card{flex-basis:200px}}

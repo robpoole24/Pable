@@ -410,8 +410,8 @@ async function loadAllGoodies(ev) {
   // Pre-create ordered slots — goodies fill their slot when ready
   // This guarantees consistent order regardless of API response timing
   const GOODIE_ORDER = [
-    'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-met', 'g-artifacts',
-    'g-coins', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
+    'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-fun', 'g-met', 'g-artifacts',
+    'g-coins', 'g-cooking', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
     'g-map', 'g-nasa', 'g-gdelt', 'g-guardian', 'g-newsdata', 'g-texts'
@@ -440,6 +440,16 @@ async function loadAllGoodies(ev) {
 
   // 1. Key figures
   renderTasks.push(loadPeopleDossiers(grid, people, year, curated.people));
+
+  // Fun History and Cooking of the Era: their own sliders, spaced apart in the goodies
+  {
+    const seenV = new Set((g.youtubeVideos || []).filter(v => !isFunChannel(v)).map(v => v.id));
+    const fun = [...(g.funVideos || []), ...(g.youtubeVideos || []).filter(isFunChannel)].filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
+    if (fun.length) fillSlot('g-fun', '🎭', 'Fun History', videoSliderHTML('fun', fun, FUN_NOTE), 'Weird History · History Buffs · Drunk History');
+    const cook = (g.periodVideos || []).filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
+    if (cook.length) fillSlot('g-cooking', '🍲', 'Cooking & Life of the Era', videoSliderHTML('cook', cook, ''), 'Tasting History · Townsends · The Victorian Way · Handed Down Kitchen and more');
+    if (fun.length || cook.length) setTimeout(initVideoSliders, 0);
+  }
 
   // 1b. Who else was alive that day (cached from server)
   if (g.contemporaries?.length) {
@@ -733,11 +743,10 @@ function renderVideoRail(g, ev) {
   const layout = document.getElementById('event-layout');
   if (!rail || !layout) return;
   const seen = new Set();
-  const hist = (g.youtubeVideos || []).map(v => ({ ...v, tag: '' }));
-  const life = (g.periodVideos || []).map(v => ({ ...v, tag: 'Life & Food of the Era' }));
-  railVideos = [...hist, ...life].filter(v => v.id && !seen.has(v.id) && seen.add(v.id)).slice(0, 16);
+  // the rail is the real history; Fun History and Cooking of the Era get their own sliders in the goodies
+  railVideos = (g.youtubeVideos || []).filter(v => v.id && !isFunChannel(v) && !seen.has(v.id) && seen.add(v.id)).map(v => ({ ...v, tag: '' })).slice(0, 16);
   if (!railVideos.length) { rail.hidden = true; layout.classList.add('no-rail'); return; }
-  const anyFun = railVideos.some(isFunChannel);
+  const anyFun = false;
   rail.innerHTML = `
     <div class="video-rail-head">▶ Videos</div>
     <div class="video-rail-list" role="list">
@@ -752,6 +761,34 @@ function renderVideoRail(g, ev) {
   rail.hidden = false;
   layout.classList.remove('no-rail');
   rail.querySelectorAll('.rail-card').forEach(b => b.addEventListener('click', () => openVideoModal(railVideos[+b.dataset.i], b)));
+}
+
+// A horizontal slider of videos inside the goodies (Fun History, Cooking of the Era)
+const sliderVideos = {};
+function videoSliderHTML(key, list, note) {
+  sliderVideos[key] = list;
+  return `<div class="vslider" data-key="${key}">
+    <button type="button" class="vs-nav vs-prev" aria-label="Scroll back">‹</button>
+    <div class="vslider-track" role="list">
+      ${list.map((v, i) => `
+        <button class="rail-card vslider-card" role="listitem" data-i="${i}" aria-label="Play video: ${escH(v.title)}, from ${escH(v.channel || 'YouTube')}">
+          <span class="rail-thumb"><img src="${escH(toHttps(v.thumb || `https://img.youtube.com/vi/${v.id}/mqdefault.jpg`))}" alt="" loading="lazy"/><span class="yt-play">▶</span></span>
+          <span class="rail-title">${escH((v.title || '').substring(0, 80))}</span>
+          <span class="rail-channel">${escH(v.channel || '')}</span>
+        </button>`).join('')}
+    </div>
+    <button type="button" class="vs-nav vs-next" aria-label="Scroll forward">›</button>
+  </div>${note ? `<div class="fun-note">${escH(note)}</div>` : ''}`;
+}
+function initVideoSliders() {
+  document.querySelectorAll('.vslider').forEach(root => {
+    if (root.dataset.ready) return; root.dataset.ready = '1';
+    const track = root.querySelector('.vslider-track'), list = sliderVideos[root.dataset.key] || [];
+    const step = () => Math.max(200, track.clientWidth * 0.8);
+    root.querySelector('.vs-prev').addEventListener('click', () => track.scrollBy({ left: -step(), behavior: 'smooth' }));
+    root.querySelector('.vs-next').addEventListener('click', () => track.scrollBy({ left: step(), behavior: 'smooth' }));
+    track.querySelectorAll('.vslider-card').forEach(b => b.addEventListener('click', () => openVideoModal(list[+b.dataset.i], b)));
+  });
 }
 
 function openVideoModal(v, opener) {
