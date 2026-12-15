@@ -174,7 +174,7 @@ const STRONG_CULTURES = ['ancient rome', 'roman', 'ancient greek', 'byzantine', 
   'ottoman', 'mongol', 'aztec', 'inca', 'maya', 'mayan', 'ancient egypt', 'egyptian', 'persian', 'tudor', 'elizabethan',
   'victorian', 'georgian', 'regency', 'medieval', 'colonial', 'revolutionary war', 'american revolution', 'civil war',
   'napoleonic', 'ming', 'tang dynasty', 'edo', 'samurai', 'crusade', 'crusader', 'black death', 'prohibition',
-  'great depression', 'world war i', 'world war ii', 'ww1', 'ww2', 'wwi', 'wwii', 'soviet', 'cold war', 'hanseatic',
+  'great depression', 'world war i', 'world war ii', 'world war 1', 'world war 2', 'world war one', 'world war two', 'first world war', 'second world war', 'great war', 'ww1', 'ww2', 'wwi', 'wwii', 'soviet', 'cold war', 'hanseatic',
   'venetian', 'renaissance', 'baroque', 'sumerian', 'babylonian', 'assyrian', 'celtic', 'carthaginian', 'spartan',
   'pilgrim', 'puritan', 'frontier', 'confederate', 'gold rush', 'wild west', 'stuart', 'plantagenet', 'mughal',
   'qing', 'han dynasty', 'shogun', 'pirate', 'colonial america', 'continental army', 'jacobite', 'hapsburg', 'habsburg'];
@@ -185,11 +185,80 @@ function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n 
 
 function periodContext(year, text) {
   const t = ' ' + norm(text).slice(0, 6000) + ' ';
-  const strong = STRONG_CULTURES.filter(c => t.includes(' ' + c + ' '));
+  const strong = STRONG_CULTURES.filter(c => t.includes(' ' + c + ' ') && !eraConflict(c, year));
   const weak = WEAK_CULTURES.filter(c => t.includes(' ' + c + ' '));
   if (year >= 500 && year < 1500 && !strong.includes('medieval')) strong.push('medieval');
   const century = year > 0 ? `${ordinal(Math.floor((year - 1) / 100) + 1)} century` : null;
   return { year, strong: uniq(strong).slice(0, 6), weak: uniq(weak).slice(0, 4), century };
+}
+
+
+// ── Eras: a video or period word that names an era must fit the event's year ──
+// (keeps "What Italian Soldiers Ate in World War II" off a 1914 event, and WWI food off WWII)
+const ERAS = [
+  [/\b(world war (ii|2|two)|ww ?(ii|2)|second world war)\b/, 1936, 1948],
+  [/\b(world war (i|1|one)|ww ?(i|1)|first world war|great war)\b/, 1912, 1921],
+  [/\bcold war\b/, 1945, 1992], [/\bvietnam war\b/, 1954, 1976], [/\bkorean war\b/, 1949, 1954],
+  [/\bnapoleonic\b/, 1795, 1816], [/\b(american revolution|revolutionary war|continental army)\b/, 1763, 1785],
+  [/\bgreat depression\b/, 1928, 1942], [/\bprohibition\b/, 1918, 1934], [/\bvictorian\b/, 1835, 1903],
+  [/\bedwardian\b/, 1898, 1914], [/\b(tudor|tudors)\b/, 1480, 1605], [/\belizabethan\b/, 1555, 1605],
+  [/\bvikings?\b/, 750, 1100], [/\bmedieval\b/, 450, 1520], [/\b(ancient rome|roman empire|roman republic)\b/, -800, 480],
+  [/\bancient egypt\b/, -3200, -30], [/\bancient greece\b/, -1200, -140], [/\baztecs?\b/, 1300, 1530],
+  [/\b(wild west|old west)\b/, 1850, 1900], [/\bcolonial america\b/, 1600, 1780],
+];
+// true when the text names one or more eras and none of them covers the year
+function eraConflict(text, year) {
+  if (!year) return false;
+  const t = norm(text);
+  const hits = ERAS.filter(([re]) => re.test(t));
+  if (hits.length && !hits.some(([, lo, hi]) => year >= lo - 3 && year <= hi + 3)) return true;
+  // explicit years ("1942", "the 1960s") that are all far from the event
+  if (year >= 1000) {
+    const ys = [...t.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])(s)?\b/g)].map(m => +m[1]);
+    if (ys.length && ys.every(y => Math.abs(y - year) > 40)) return true;
+  }
+  return false;
+}
+// Other names the same war goes by, so "World War One" and "WW1" titles count for "World War I"
+const WAR_ALIASES = [
+  [/^world war (i|one|1)$|^first world war$/, ['world war i', 'world war one', 'world war 1', 'ww1', 'wwi', 'first world war', 'great war']],
+  [/^world war (ii|two|2)$|^second world war$/, ['world war ii', 'world war two', 'world war 2', 'ww2', 'wwii', 'second world war']],
+];
+const aliasesOf = n => { const k = norm(n); for (const [re, list] of WAR_ALIASES) if (re.test(k)) return list; return []; };
+// "World War I: The Serbian Army recaptures Belgrade …": the linked page is the whole war, the sentence is the event
+const BROAD_TITLE = /^(world war (i|ii|one|two)|(the )?(\w+ ){0,3}(war|wars|revolution|campaign|crusade|front|theatre|theater)|cold war)$/;
+const EVENT_LIKE = /\b(battle|siege|campaign|offensive|operation|raid|landing|landings|sinking|treaty|massacre|uprising|bombing|attack on|invasion of|capture of|fall of|retreat|armistice|truce)\b/i;
+const SPEC_STOP = new Set(['army', 'armies', 'navy', 'forces', 'troops', 'fleet', 'empire', 'kingdom', 'republic', 'begins', 'ends', 'during', 'after', 'world',
+  'their', 'there', 'which', 'against', 'between', 'under', 'invading', 'royal', 'imperial', 'united', 'states']);
+const stem = w => w.slice(0, Math.max(5, w.length - 3));
+// nationality words → the country, so a broad event still knows where it happened (for coins and the Met)
+const DEMONYM_COUNTRY = { serbian: 'Serbia', hungarian: 'Hungary', austrian: 'Austria', austro: 'Austria', german: 'Germany', prussian: 'Prussia',
+  french: 'France', british: 'United Kingdom', english: 'England', russian: 'Russia', ottoman: 'Ottoman Empire', turkish: 'Turkey', italian: 'Italy',
+  japanese: 'Japan', chinese: 'China', american: 'United States', spanish: 'Spain', polish: 'Poland', greek: 'Greece', bulgarian: 'Bulgaria',
+  romanian: 'Romania', belgian: 'Belgium', dutch: 'Netherlands', swedish: 'Sweden', danish: 'Denmark', norwegian: 'Norway', australian: 'Australia',
+  canadian: 'Canada', mexican: 'Mexico', korean: 'Korea', vietnamese: 'Vietnam', finnish: 'Finland', soviet: 'Soviet Union', portuguese: 'Portugal',
+  irish: 'Ireland', scottish: 'Scotland', egyptian: 'Egypt', indian: 'India', persian: 'Persia', iranian: 'Iran', israeli: 'Israel', cuban: 'Cuba', philippine: 'Philippines', filipino: 'Philippines' };
+const COUNTRY_NAMES = new Set(Object.values(DEMONYM_COUNTRY).map(c => norm(c)));
+function countriesIn(body) {
+  const out = [];
+  for (const w of String(body).split(/[\s,;:()–—-]+/).filter(x => /^[A-Z]/.test(x)).map(norm)) {
+    if (DEMONYM_COUNTRY[w]) out.push(DEMONYM_COUNTRY[w]);
+    else if (COUNTRY_NAMES.has(w)) out.push(Object.values(DEMONYM_COUNTRY).find(c => norm(c) === w));
+  }
+  return uniq(out);
+}
+function broadParts(ev, pageTitle) {
+  const text = String(ev.text || '').replace(/\[\[.*?\]\]/g, '');
+  const m = /^([^:]{3,60}):\s+(.+)$/.exec(text);
+  const broad = BROAD_TITLE.test(norm(pageTitle)) || !!(m && norm(m[1]) === norm(pageTitle));
+  if (!broad) return { broad: false, specificNames: [], specificWords: [], body: '' };
+  const body = m ? m[2] : text;
+  const titleWords = new Set(norm(pageTitle).split(' '));
+  const words = body.split(/[\s,;:()–—-]+/).filter(w => /^[A-Z]/.test(w)).map(norm)
+    .filter(w => w.length >= 5 && !titleWords.has(w) && !SPEC_STOP.has(w) && !EVENT_STOP.has(w));
+  const specificNames = (ev.pages || []).slice(1).map(p => String(p.title || '').replace(/_/g, ' ')).filter(t => EVENT_LIKE.test(t));
+  for (const mm of body.matchAll(/\b((?:Battle|Siege|Fall|Capture|Sack|Raid|Sinking) of (?:the )?[A-Z][\w'-]+(?: [A-Z][\w'-]+)?)/g)) specificNames.push(mm[1]);
+  return { broad: true, specificNames: uniq(specificNames).slice(0, 4), specificWords: uniq(words).slice(0, 6), body, countries: countriesIn(body) };
 }
 
 // Everything above for one event (cached per article)
@@ -197,7 +266,7 @@ async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
-  return topic('enrich', `v2|${key}|${year}`, async () => {
+  return topic('enrich', `v3|${key}|${year}`, async () => {
     const [people, altNames, places] = await Promise.all([
       peopleFromPages(ev.pages || [], year),
       altNamesFor(pageTitle),
@@ -323,11 +392,28 @@ function refreshCatalogs(force = false) {
   return _catalogRun;
 }
 
-// How well a video title names this event (0 = not at all)
+// How well a video title names this event (0 = not at all). Higher = more specific:
+//   20  names the specific event (Battle of Kolubara)
+//   15  the broad topic plus this event's own place or people (World War I + Belgrade/Serbia)
+//   10  the event's page name (for a broad page: the whole war — these sort to the end)
+//    7  one of the key people
 function nameScore(text, ctx) {
   const t = norm(text);
+  if (eraConflict(text, ctx.year)) return 0;
   let s = 0;
-  for (const n of ctx.eventNames) { const k = norm(n); if (k.split(' ').length >= 2 || k.length >= 7) { if (has(t, k)) { s = Math.max(s, 10); } } }
+  for (const n of ctx.specificNames || []) if (has(t, norm(n))) s = Math.max(s, 20);
+  let broadHit = false;
+  for (const n of ctx.eventNames) {
+    const k = norm(n);
+    if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) { s = Math.max(s, 10); broadHit = true; }
+    for (const a of aliasesOf(n)) if (has(t, a)) { s = Math.max(s, 10); broadHit = true; }
+  }
+  if (ctx.broad && (ctx.specificWords || []).length) {
+    const tokens = t.split(' ');
+    const spec = ctx.specificWords.some(w => tokens.some(x => x.length >= 4 && x.startsWith(stem(w))));
+    const yearNear = [...t.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 2);
+    if (spec && (broadHit || yearNear)) s = Math.max(s, 15);
+  }
   const peopleOK = !ctx.eventWords?.length || ctx.eventWords.some(w => has(t, w));
   if (peopleOK) for (const p of ctx.peopleNames) {
     const k = norm(p);
@@ -351,13 +437,16 @@ function periodScore(text, ctx) {
   }
   if (p.century && has(t, norm(p.century))) s = Math.max(s, 4);
   let culture = 0;
-  for (const c of p.strong || []) if (has(t, c) || has(t, c + 's')) culture += c === 'medieval' ? 3 : 4;
+  for (const c of p.strong || []) {
+    const forms = [c, c + 's', ...aliasesOf(c)];
+    if (forms.some(f => has(t, f))) culture += c === 'medieval' ? 3 : 4;
+  }
   s = Math.max(s, Math.min(culture, 8));
   if (s >= 3) for (const c of p.weak || []) if (has(t, c) || has(t, c + 's')) s += 1;
   return s;
 }
 
-const fromCatalog = (v, ch, why) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null });
+const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
 
 // Does the description name the event itself? (Event names only — people names in descriptions are too noisy.)
 // This is what finds "History Buffs: Braveheart" for the Battle of Stirling Bridge.
@@ -371,7 +460,7 @@ function descScore(desc, ctx) {
 const PERIOD_VAGUE = new Set(['medieval', 'renaissance', 'baroque']);
 function periodFits(text, ctx) {
   const n = ' ' + norm(text) + ' ';
-  const words = [...(ctx.period?.strong || []).filter(c => !PERIOD_VAGUE.has(c)), ...placeWords(ctx)];
+  const words = [...(ctx.period?.strong || []).filter(c => !PERIOD_VAGUE.has(c)).flatMap(c => [c, ...aliasesOf(c)]), ...placeWords(ctx)];
   return words.some(w => w && n.includes(' ' + w + ' '));
 }
 
@@ -381,17 +470,17 @@ async function catalogMatches(ctx) {
   for (const ch of cats) {
     for (const v of ch.videos || []) {
       const ns = nameScore(v.t, ctx);
-      if (ns >= 6) { direct.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name') }); continue; }
+      if (ns >= 6) { direct.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx);
-      if (ds) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description') }); continue; }
+      if (ds && !eraConflict(v.t, ctx.year)) { direct.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
       if (ch.kind === 'food' || ch.kind === 'life') {
         const ps = periodScore(v.t + ' ' + (v.d || '').slice(0, 120), ctx);
-        if (ps >= 4 && periodFits(v.t + ' ' + (v.d || '').slice(0, 120), ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
+        if (ps >= 4 && !eraConflict(v.t, ctx.year) && periodFits(v.t + ' ' + (v.d || '').slice(0, 120), ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period') });
       }
     }
   }
   const top = (a, n) => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs)).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
-  return { direct: top(direct, 8), period: top(period, 6) };
+  return { direct: top(direct, 10), period: top(period, 6) };
 }
 
 // Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
@@ -440,16 +529,21 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     let pending = false;
     const add = (items) => {
       for (const v of items) {
-        if (videos.length >= 12) break;
+        if (videos.length >= 24) break;
         if (videos.some(x => x.id === v.id)) continue;
-        if (nameScore(v.title + ' ' + (v.desc || ''), ctx) < 6) continue;      // must actually be about the event
+        const sc = nameScore(v.title + ' ' + (v.desc || ''), ctx);
+        if (sc < 6) continue;                                                   // must actually be about the event
         if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) continue;     // one-minute clips
         if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
         if (v.views != null && v.views < minViews()) continue;                 // barely watched
-        videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null });
+        videos.push({ id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null, rank: sc });
       }
     };
-    const q1 = ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
+    // a broad page ("World War I"): search for this event, not the whole war
+    const q1 = ctx.broad
+      ? (ctx.specificNames?.length ? ctx.specificNames.slice(0, 2).map(n => `"${n}"`).join('|')
+         : (ctx.specificWords?.length ? `"${ctx.eventNames[0]}" ${ctx.specificWords.slice(0, 2).join(' ')}` : ''))
+      : ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
     try {
       if (q1) add(await ytSearch(q1, ctx));
       const person = ctx.peopleNames.find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
@@ -457,11 +551,13 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     } catch (e) {
       if (e instanceof QuotaError) pending = true; else note('youtube search', e.message);
     }
+    videos.sort((a, b) => (b.rank || 0) - (a.rank || 0));               // specific at the front, general at the end
+    videos.splice(12);
     return { videos, periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 6), pending };
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v2:yt:${norm(ctx.key).slice(0, 120)}`;
+  const k = `pable:topic:v3:yt:${norm(ctx.key).slice(0, 160)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -757,6 +853,21 @@ async function coinsFor(ctx, opts = {}) {
         } catch (e) { note('numista', e.message); }
       }
     }
+    // 4. Numista by country, when the story names no ruler (e.g. "World War I: The Serbian Army recaptures Belgrade")
+    stage = 'numista-country';
+    if (nkey && coins.length < 6 && !ctx.rulers.length && y >= 1500) {
+      for (const place of (ctx.countries || ctx.places || []).slice(0, 2)) {
+        if (coins.length >= 8) break;
+        try {
+          const d = await getJSON(`https://api.numista.com/v3/types?q=${enc(place)}&lang=en&count=50&category=coin`, { headers: { 'Numista-API-Key': nkey } });
+          push((d.types || []).filter(t => t.obverse_thumbnail && t.min_year != null && norm(t.issuer?.name || '').includes(norm(place).split(' ')[0])
+              && t.min_year <= y + 2 && (t.max_year ?? t.min_year) >= y - 15)
+            .sort((a, b) => Math.abs(a.min_year - y) - Math.abs(b.min_year - y)).slice(0, 4)
+            .map(t => ({ url: t.obverse_thumbnail, caption: [t.title, t.issuer?.name, t.min_year].filter(Boolean).join(' · '),
+              source: 'Numista', link: `https://en.numista.com/catalogue/pieces${t.id}.html`, kind: 'coin' })));
+        } catch (e) { note('numista', e.message); }
+      }
+    }
     ctx.debug?.push('coin stages: ' + JSON.stringify(counts));
     return coins;
   }, { fresh: !!opts.fresh });
@@ -828,14 +939,18 @@ function contextFor(ev) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const people = [...(ev.keyPeople || []), ...(ev.curated?.people || [])].map(p => ({ name: p.name, ruler: p.ruler ?? RULER.test(p.role || ''), qid: p.qid }));
   const peopleNames = uniq(people.map(p => p.name)).slice(0, 5);
+  const bp = broadParts(ev, pageTitle);
   return {
-    key: pageTitle || String(ev.text || '').slice(0, 80),
+    // a broad page ("World War I") is shared by many events: the key must name this one
+    key: bp.broad ? `${pageTitle}|${bp.body.slice(0, 80)}` : (pageTitle || String(ev.text || '').slice(0, 80)),
     year: parseInt(ev.year, 10) || 0,
     eventNames: uniq([pageTitle, ...(ev.altNames || [])]).slice(0, 4),
     peopleNames,
     rulers: people.filter(p => p.ruler),
-    places: ev.places || [],
+    // a broad page's places are the whole war's; the sentence's own countries come first
+    places: bp.broad ? uniq([...(bp.countries || []), ...(ev.places || [])]).slice(0, 4) : (ev.places || []),
     period: ev.period || periodContext(parseInt(ev.year, 10) || 0, ev.text || ''),
+    ...broadParts(ev, pageTitle),
     // distinctive words of the event's own name — a video about a person must also mention one of these
     eventWords: uniq(uniq([pageTitle, ...(ev.altNames || [])]).flatMap(n => norm(n).split(' ')).filter(w => w.length >= 4 && !EVENT_STOP.has(w))).slice(0, 8),
   };
@@ -852,4 +967,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

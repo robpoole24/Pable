@@ -66,6 +66,7 @@ const WEAK = new Set(['american', 'british', 'english', 'french', 'german', 'rus
 // Up to a few queries (each: 2–3 words that must ALL appear), most precise first.
 // A query always needs at least one DISTINCTIVE word (a name), not just "battle" or "american".
 function queryTerms({ title = '', text = '', people = [] }) {
+  const b = broadQueryTerms({ title, text }); if (b) return b;
   const t = String(title).replace(/_/g, ' ').replace(/\(.*?\)/g, '');
   const titleWords = t.split(/[\s,–—-]+/).filter(Boolean);
   const proper = titleWords.filter(w => /^[A-Z]/.test(w)).map(clean).filter(w => w.length >= 3 && !STOP.has(w) && !EVENT_WORDS.has(w));
@@ -88,6 +89,33 @@ function queryTerms({ title = '', text = '', people = [] }) {
   if (proper.length >= 2) add(proper.slice(-3).filter(strong));
   if (surnames[0] && proper.length && surnames[0] !== proper[proper.length - 1]) add([surnames[0], proper[proper.length - 1]]);
   if (proper.length === 1 && strong(proper[0]) && !eventWord) { const w = lower.find(x => x !== proper[0] && !STOP.has(x)); if (w) add([proper[0], w]); }
+  return qs.slice(0, 2);
+}
+// On-this-day entries often read "World War I: The Serbian Army recaptures Belgrade …". The page they link is the
+// whole war, which no single newspaper page is "about". The sentence after the colon names the actual event,
+// so search for its own names: the place first (Belgrade, Guadalcanal), not nationality words (Serbian).
+const BROAD_TITLE = /^(world war (i|ii|one|two)|(the )?(\w+ ){0,3}(war|wars|revolution|campaign|crusade|front|theatre|theater)|cold war)$/i;
+const DEMONYM = /(ian|ish|ese|ean|ic|an)$|^(austro|anglo|franco|russo|sino|greco|italo|german|dutch)$/;
+function broadQueryTerms({ title = '', text = '' }) {
+  const t = String(title).replace(/_/g, ' ').replace(/\(.*?\)/g, '').trim();
+  const m = /^([^:]{3,60}):\s+(.+)$/.exec(String(text));
+  const broad = BROAD_TITLE.test(t) || (m && clean(m[1]) === clean(t));
+  if (!broad) return null;
+  const body = m ? m[2] : String(text);
+  const words = body.split(/[\s,–—-]+/).filter(Boolean);
+  const strong = w => w && w.length >= 4 && !WEAK.has(w) && !EVENT_WORDS.has(w) && !STOP.has(w);
+  const props = [...new Set(words.filter((w, i) => /^[A-Z]/.test(w) && i > 0 || (i === 0 && /^[A-Z][a-z]+$/.test(w) && !STOP.has(clean(w)))).map(clean))].filter(strong);
+  if (!props.length) return [];
+  // places and names before nationality words; later in the sentence breaks ties (the object of the action)
+  const ranked = props.map((w, i) => ({ w, s: (DEMONYM.test(w) ? 0 : 10) + i })).sort((a, b) => b.s - a.s).map(x => x.w);
+  const best = ranked[0];
+  const eventWord = words.map(clean).find(w => EVENT_WORDS.has(w));
+  const unit = words.map(clean).find(w => ['army', 'navy', 'forces', 'fleet', 'troops'].includes(w));
+  const qs = [];
+  const add = q => { q = [...new Set(q.filter(Boolean))]; if (q.length >= 2 && !qs.some(x => x.join() === q.join())) qs.push(q); };
+  if (eventWord) add([best, eventWord]);
+  if (unit) add([best, unit]);
+  add([best, ranked[1]]);
   return qs.slice(0, 2);
 }
 

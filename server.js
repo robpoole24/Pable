@@ -920,11 +920,13 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
     const pages = [{ title, wikibase_item: sum?.wikibase_item, description: sum?.description }]
       .concat((links?.query?.pages||[]).map(p => ({ title:p.title, normalizedtitle:p.title, wikibase_item:p.pageprops?.wikibase_item,
         description:p.description, thumbnail: p.thumbnail ? { source:p.thumbnail.source } : undefined })));
-    const ev = { year, text: sum?.extract || title, pages };
+    // &text= : the on-this-day sentence itself (e.g. "World War I: The Serbian Army recaptures Belgrade …")
+    const ev = { year, text: req.query.text ? String(req.query.text) : (sum?.extract || title), pages };
     const extra = await sources.enrich(ev, sum?.extract || '', { fresh: true });
     out.people = (extra.people||[]).map(p => `${p.name} (${p.born ?? '?'}–${p.died ?? '?'})${p.ruler?' ruler':''}`);
     out.altNames = extra.altNames; out.places = extra.places; out.period = extra.period;
     const ctx = sources.contextFor({ ...ev, keyPeople: extra.people, altNames: extra.altNames, places: extra.places, period: extra.period });
+    out.focus = { broad: !!ctx.broad, specificNames: ctx.specificNames, specificWords: ctx.specificWords, places: ctx.places };
     ctx.debug = [];
     const coins = await sources.coinsFor(ctx, { fresh: true });
     out.coins = { count: coins.length, bySource: coins.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), trail: ctx.debug, sample: coins.slice(0,6).map(c=>c.caption) };
@@ -937,7 +939,7 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
     out.art = { count: art.length, bySource: art.reduce((a,c)=>(a[c.source]=(a[c.source]||0)+1,a),{}), sample: art.slice(0,4).map(c=>c.caption) };
     if (req.query.yt === '1') {
       const yt = await sources.youtubeFor(ctx, { fresh: true });
-      out.youtube = { videos: yt.videos.map(v => `${v.title} — ${v.channel} [${v.why}]`), period: yt.periodVideos.map(v => `${v.title} — ${v.channel}`), pending: yt.pending };
+      out.youtube = { videos: yt.videos.map(v => `${v.rank ?? ''} ${v.title} — ${v.channel} [${v.why}]`), period: yt.periodVideos.map(v => `${v.title} — ${v.channel}`), pending: yt.pending };
     } else out.youtube = 'add &yt=1 to also test YouTube (uses up to 200 quota units)';
     out.status = await sources.status();
     res.json(out);
