@@ -10,6 +10,7 @@ const { getCurated } = require('./curation');
 const sources = require('./sources');
 const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
+const contemporaries = require('./contemporaries');
 const music   = require('./music');
 const express = require('express');
 const fetch   = require('node-fetch');
@@ -385,6 +386,15 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       goodies.newspapers = await (opts.newspapers || newspapers.newspapersFor(newspaperArgs(ev), { max: 5 }));
     } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
   }
+
+  // ── Who else was alive that day (Wikidata) — everyone, any year ──
+  try {
+    const { mm, dd } = getMonthDayPacific();
+    const shown = (ev.peopleSummaries || []).map(p => p && p.name).filter(Boolean)
+      .concat((ev.curated?.people || []).map(p => p.name));
+    goodies.contemporaries = await contemporaries.contemporariesFor(
+      { year: parseInt(ev.year) || 0, month: +mm, day: +dd, exclude: shown }, { max: 8 });
+  } catch (e) { sources.note('contemporaries', e.message); goodies.contemporaries = []; }
 
   // ── Coins of the period (curated → Smithsonian NNC → The Met → Numista for rulers) ──
   try {
@@ -1003,6 +1013,16 @@ app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
       people: String(q.people || '').split('|').filter(Boolean)
     }, { max: 5, debug });
     res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, place: p.place, date: p.date, marks: p.hl.length, url: p.url, snippet: p.snippet })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin test: who else was alive on a date? e.g. ?year=1776&month=12&day=14
+app.get('/api/contemporaries/test', requireAdmin, async (req, res) => {
+  try {
+    const debug = [], q = req.query;
+    const t0 = Date.now();
+    const people = await contemporaries.contemporariesFor({ year: +q.year, month: +q.month, day: +q.day, exclude: String(q.exclude || '').split('|').filter(Boolean) }, { max: 8, debug });
+    res.json({ count: people.length, ms: Date.now() - t0, debug, people: people.map(p => ({ name: p.name, lived: `${p.born}–${p.died}`, age: p.age, desc: p.desc, links: p.links, image: !!p.img })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

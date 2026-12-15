@@ -1076,3 +1076,14 @@ body.modal-open { overflow: hidden; }
   body.print-fp .frontpage,body.print-fp .frontpage *{visibility:visible}
   body.print-fp .frontpage{position:absolute;left:0;top:0;width:100%;box-shadow:none}
 }
+
+/* ── v7.4 Who else was alive ───────────────────────────────────────── */
+.alive-lede{margin:0 0 10px;opacity:.85;font-size:.92rem}
+.alive-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+.alive-card{display:flex;flex-direction:column;gap:3px;text-decoration:none;color:inherit;background:rgba(255,255,255,.04);border:1px solid rgba(201,168,76,.25);border-radius:8px;padding:8px;text-align:center}
+.alive-card:hover,.alive-card:focus-visible{border-color:rgba(201,168,76,.7);outline:none}
+.alive-card img{width:100%;aspect-ratio:1/1;object-fit:cover;object-position:top;border-radius:6px;filter:sepia(.25)}
+.alive-noimg{display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;font-size:2rem;opacity:.4}
+.alive-name{font-weight:700;font-size:.9rem;line-height:1.2}
+.alive-years{font-size:.75rem;opacity:.75}
+.alive-desc{font-size:.75rem;opacity:.7;line-height:1.3}

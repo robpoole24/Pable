@@ -376,7 +376,7 @@ async function loadAllGoodies(ev) {
   // Pre-create ordered slots — goodies fill their slot when ready
   // This guarantees consistent order regardless of API response timing
   const GOODIE_ORDER = [
-    'g-frontpage', 'g-video-curated', 'g-figures', 'g-images', 'g-met', 'g-artifacts',
+    'g-frontpage', 'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-met', 'g-artifacts',
     'g-coins', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
@@ -412,6 +412,19 @@ async function loadAllGoodies(ev) {
 
   // 1. Key figures
   renderTasks.push(loadPeopleDossiers(grid, people, year, curated.people));
+
+  // 1b. Who else was alive that day (cached from server)
+  if (g.contemporaries?.length) {
+    const html = `<p class="alive-lede">Famous people alive on this very day in ${escH(year)}:</p>
+      <div class="alive-grid">${g.contemporaries.map(p => `
+        <a class="alive-card" href="${escH(p.url)}" target="_blank" rel="noopener">
+          ${p.img ? `<img src="${escH(toHttps(p.img))}" alt="" loading="lazy" onerror="this.remove()"/>` : '<span class="alive-noimg" aria-hidden="true">👤</span>'}
+          <span class="alive-name">${escH(p.name)}</span>
+          <span class="alive-years">${escH(p.born)}–${escH(p.died)} · age ${escH(p.age)}</span>
+          <span class="alive-desc">${escH(p.desc || '')}</span>
+        </a>`).join('')}</div>`;
+    fillSlot('g-alive','🕰','Who Else Was Alive', html, 'Wikidata · Wikipedia');
+  }
 
   // 2. Images (cached from server)
   if (g.images?.length || g.dplaImages?.length) {
