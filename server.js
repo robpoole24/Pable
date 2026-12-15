@@ -1021,9 +1021,14 @@ app.get('/api/contemporaries/test', requireAdmin, async (req, res) => {
   try {
     const debug = [], q = req.query;
     const t0 = Date.now();
-    const people = await contemporaries.contemporariesFor({ year: +q.year, month: +q.month, day: +q.day, exclude: String(q.exclude || '').split('|').filter(Boolean) }, { max: 8, debug });
+    const people = await contemporaries.contemporariesFor({ year: +q.year, month: +q.month, day: +q.day, exclude: String(q.exclude || '').split('|').filter(Boolean), fast: true }, { max: 8, debug });
     res.json({ count: people.length, ms: Date.now() - t0, debug, people: people.map(p => ({ name: p.name, lived: `${p.born}–${p.died}`, age: p.age, desc: p.desc, links: p.links, image: !!p.img })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin: which Wikidata query shapes are fast enough from THIS server?
+app.get('/api/contemporaries/ping', requireAdmin, async (req, res) => {
+  try { res.json(await contemporaries.ping()); } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Admin: how fast does the Library of Congress answer THIS server?

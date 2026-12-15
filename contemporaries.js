@@ -44,10 +44,10 @@ function buildQuery(date, minLinks) {
 } ORDER BY DESC(?s) LIMIT 60`;
 }
 
-async function sparql(query, timeoutMs = 45000) {
+async function sparql(query, timeoutMs = 45000, tries = 2) {
   const url = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
   let last;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < tries; i++) {
     try {
       const r = await fetch(url, { timeout: timeoutMs, headers: { 'User-Agent': UA, Accept: 'application/sparql-results+json' } });
       if (r.status === 429) { await sleep(Math.min((+r.headers.get('retry-after') || 20) * 1000, 60000)); last = new Error('HTTP 429'); continue; }
@@ -70,7 +70,7 @@ async function contemporariesFor(ev, { max = 8, debug } = {}) {
   for (const minLinks of tiers) {
     let rows;
     const t0 = Date.now();
-    try { rows = await queued(() => sparql(buildQuery(date, minLinks))); }
+    try { rows = await queued(() => sparql(buildQuery(date, minLinks), ev.fast ? 25000 : 45000, ev.fast ? 1 : 2)); }
     catch (e) { debug && debug.push(`min ${minLinks}: ${e.message} (${Date.now() - t0} ms)`); continue; }
     debug && debug.push(`min ${minLinks}: ${rows.length} rows (${Date.now() - t0} ms)`);
     const seen = new Set(), out = [];
@@ -97,4 +97,26 @@ async function contemporariesFor(ev, { max = 8, debug } = {}) {
   return people.slice(0, max);
 }
 
-module.exports = { contemporariesFor, _test: { buildQuery, isoDate, yearOf } };
+
+// How fast is Wikidata, and which query shapes does it like? (admin diagnostic)
+async function ping() {
+  const win = (a, b, min) => `SELECT ?p ?s ?b ?d WHERE {
+  ?p wdt:P569 ?b . FILTER(?b >= "${isoDate(a, 1, 1)}"^^xsd:dateTime && ?b < "${isoDate(b, 1, 1)}"^^xsd:dateTime)
+  ?p wdt:P31 wd:Q5 ; wdt:P570 ?d ; wikibase:sitelinks ?s . FILTER(?s >= ${min}) } LIMIT 500`;
+  const variants = [
+    ['any human, LIMIT 1', 'SELECT ?p WHERE { ?p wdt:P31 wd:Q5 } LIMIT 1'],
+    ['born 1840-1844, 60+ languages', win(1840, 1845, 60)],
+    ['born 1700-1704, 60+ languages', win(1700, 1705, 60)],
+    ['born 1676-1775 (a lifetime window), 50+ languages', win(1676, 1776, 50)],
+    ['born 1844-1944, 90+ languages', win(1844, 1944, 90)]
+  ];
+  const out = [];
+  for (const [name, q] of variants) {
+    const t0 = Date.now();
+    try { const rows = await queued(() => sparql(q, 25000, 1)); out.push({ name, ms: Date.now() - t0, rows: rows.length }); }
+    catch (e) { out.push({ name, ms: Date.now() - t0, error: e.message }); }
+  }
+  return out;
+}
+
+module.exports = { contemporariesFor, ping, _test: { buildQuery, isoDate, yearOf } };
