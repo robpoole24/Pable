@@ -1,24 +1,36 @@
 /* ═══════════════════════════════════════════════════════════════════════
    PABLE — contemporaries.js
    "Who else was alive": the best-known people whose lifetimes cover the
-   exact date of the event (born on or before it, died on or after it).
+   year (and, when the records are precise enough, the day) of an event.
 
-   Source: Wikidata (query.wikidata.org). "Best known" = how many language
-   editions of Wikipedia have an article about the person — the same
-   measure the impact ranking uses. Only people with an English Wikipedia
-   article are kept, so every name links somewhere real.
+   Why a catalog: Wikidata's query service cannot answer "who was alive on
+   this date" quickly (even a 5-year window times out from our server). So
+   we build a catalog ONCE and keep it in Redis:
 
-   Runs in the nightly build and is cached with the rest of the event's
-   goodies, so visitors never trigger it. One request at a time, with a pause.
+     for every birth year Y:
+       1. Wikipedia search  incategory:"Y births"   → the most prominent
+          articles for that year, already ranked by popularity
+       2. Wikidata lookup BY ID (fast) → birth/death dates, how many
+          language editions have an article (our measure of fame),
+          description, portrait
+       3. keep the best 15 for that year  →  pable:people:v1:Y
+
+   "Alive in year X" is then 110 small reads (births X-110 … X), a filter,
+   and a sort. The nightly build never calls Wikipedia or Wikidata for it.
+   Building the catalog is a slow, polite, resumable background job
+   (admin-started); it picks up again after a restart.
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 const fetch = require('node-fetch');
 
 const UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const GAP_MS = 1200;
+const GAP_MS = 1100;
+const KEY = y => `pable:people:v1:${y}`;
+const FLAG = 'pable:people:v1:build';
+const KEEP_PER_YEAR = 15, MIN_LANGS = 12, MAX_AGE = 110;
 
-// ── one request at a time ─────────────────────────────────────────────────
+// ── one outside request at a time ─────────────────────────────────────────
 let lane = Promise.resolve();
 function queued(fn) {
   const p = lane.then(async () => { await sleep(GAP_MS); return fn(); });
@@ -26,97 +38,161 @@ function queued(fn) {
   return p;
 }
 
-function isoDate(y, m, d) {
-  const yy = y < 0 ? '-' + String(-y).padStart(4, '0') : String(y).padStart(4, '0');
-  return `${yy}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T00:00:00Z`;
-}
-const yearOf = s => { const m = /^(-?\d+)-/.exec(String(s || '')); return m ? +m[1] : null; };
-
-function buildQuery(date, minLinks) {
-  return `SELECT ?p ?name ?desc ?b ?d ?s ?img ?art WHERE {
-  ?p wdt:P31 wd:Q5 ; wdt:P569 ?b ; wdt:P570 ?d ; wikibase:sitelinks ?s .
-  FILTER(?s >= ${minLinks})
-  FILTER(?b <= "${date}"^^xsd:dateTime && ?d >= "${date}"^^xsd:dateTime)
-  ?art schema:about ?p ; schema:isPartOf <https://en.wikipedia.org/> .
-  ?p rdfs:label ?name . FILTER(lang(?name) = "en")
-  OPTIONAL { ?p schema:description ?desc . FILTER(lang(?desc) = "en") }
-  OPTIONAL { ?p wdt:P18 ?img }
-} ORDER BY DESC(?s) LIMIT 60`;
-}
-
-async function sparql(query, timeoutMs = 45000, tries = 2) {
-  const url = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query);
+async function getJSON(url, opts = {}, timeoutMs = 25000, tries = 2) {
   let last;
   for (let i = 0; i < tries; i++) {
     try {
-      const r = await fetch(url, { timeout: timeoutMs, headers: { 'User-Agent': UA, Accept: 'application/sparql-results+json' } });
+      const r = await fetch(url, { timeout: timeoutMs, ...opts, headers: { 'User-Agent': UA, Accept: 'application/json', ...(opts.headers || {}) } });
       if (r.status === 429) { await sleep(Math.min((+r.headers.get('retry-after') || 20) * 1000, 60000)); last = new Error('HTTP 429'); continue; }
       if (r.status >= 500) { last = new Error('HTTP ' + r.status); await sleep(3000); continue; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return (await r.json()).results.bindings;
+      return await r.json();
     } catch (e) { last = e; }
   }
   throw last;
 }
 
-// ev: { year, month, day, exclude: [names already shown as key figures] }
-async function contemporariesFor(ev, { max = 8, debug } = {}) {
-  const y = +ev.year;
-  if (!isFinite(y) || !ev.month || !ev.day) return [];
-  const date = isoDate(y, ev.month, ev.day);
-  const skip = new Set((ev.exclude || []).map(n => String(n).toLowerCase()));
-  const tiers = y >= 1500 ? [90, 50, 25] : [50, 30, 15];
-  let people = [];
-  for (const minLinks of tiers) {
-    let rows;
-    const t0 = Date.now();
-    try { rows = await queued(() => sparql(buildQuery(date, minLinks), ev.fast ? 25000 : 45000, ev.fast ? 1 : 2)); }
-    catch (e) { debug && debug.push(`min ${minLinks}: ${e.message} (${Date.now() - t0} ms)`); continue; }
-    debug && debug.push(`min ${minLinks}: ${rows.length} rows (${Date.now() - t0} ms)`);
-    const seen = new Set(), out = [];
-    for (const r of rows) {
-      const id = r.p.value;
-      if (seen.has(id)) continue; seen.add(id);
-      const name = r.name.value;
-      if (skip.has(name.toLowerCase()) || /^Q\d+$/.test(name)) continue;
-      const by = yearOf(r.b.value), dy = yearOf(r.d.value);
-      if (by === null || dy === null) continue;
-      if (by > y || dy < y) continue;                        // belt and braces: the query already filters this
-      const age = y - by;
-      if (age < 5) continue;                                 // a baby is alive, but not much of a contemporary
-      out.push({
-        name, born: by, died: dy, age,
-        desc: r.desc ? r.desc.value : '',
-        img: r.img ? r.img.value.replace(/^http:/, 'https:') + '?width=220' : '',
-        url: r.art.value, links: +r.s.value
-      });
-    }
-    people = out;
-    if (people.length >= max) break;
-  }
-  return people.slice(0, max);
+const yearOf = s => { const m = /^[+-]?(\d+)-/.exec(String(s || '')); return m ? (String(s).startsWith('-') ? -m[1] : +m[1]) : null; };
+const clean = s => String(s || '').replace(/^\+/, '').replace(/T.*$/, '');
+const catName = y => y > 0 ? `${y} births` : `${-y} BC births`;
+
+// 1. Wikipedia: the most prominent people born in year y → [{title, qid}]
+async function searchBirths(y) {
+  const q = `incategory:"${catName(y)}"`;
+  const url = 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=0&gsrlimit=50'
+    + `&gsrsearch=${encodeURIComponent(q)}&prop=pageprops&ppprop=wikibase_item&redirects=1`;
+  const j = await queued(() => getJSON(url));
+  const pages = Object.values((j.query && j.query.pages) || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+  return pages.filter(p => p.pageprops && p.pageprops.wikibase_item).map(p => ({ title: p.title, qid: p.pageprops.wikibase_item }));
 }
 
-
-// How fast is Wikidata, and which query shapes does it like? (admin diagnostic)
-async function ping() {
-  const win = (a, b, min) => `SELECT ?p ?s ?b ?d WHERE {
-  ?p wdt:P569 ?b . FILTER(?b >= "${isoDate(a, 1, 1)}"^^xsd:dateTime && ?b < "${isoDate(b, 1, 1)}"^^xsd:dateTime)
-  ?p wdt:P31 wd:Q5 ; wdt:P570 ?d ; wikibase:sitelinks ?s . FILTER(?s >= ${min}) } LIMIT 500`;
-  const variants = [
-    ['any human, LIMIT 1', 'SELECT ?p WHERE { ?p wdt:P31 wd:Q5 } LIMIT 1'],
-    ['born 1840-1844, 60+ languages', win(1840, 1845, 60)],
-    ['born 1700-1704, 60+ languages', win(1700, 1705, 60)],
-    ['born 1676-1775 (a lifetime window), 50+ languages', win(1676, 1776, 50)],
-    ['born 1844-1944, 90+ languages', win(1844, 1944, 90)]
-  ];
-  const out = [];
-  for (const [name, q] of variants) {
-    const t0 = Date.now();
-    try { const rows = await queued(() => sparql(q, 25000, 1)); out.push({ name, ms: Date.now() - t0, rows: rows.length }); }
-    catch (e) { out.push({ name, ms: Date.now() - t0, error: e.message }); }
+// 2. Wikidata: details for known IDs (a lookup by ID, which the service does quickly)
+async function lookup(qids) {
+  const out = new Map();
+  for (let i = 0; i < qids.length; i += 120) {
+    const ids = qids.slice(i, i + 120);
+    const query = `SELECT ?p ?name ?desc ?b ?d ?s ?img ?art WHERE {
+  VALUES ?p { ${ids.map(q => 'wd:' + q).join(' ')} }
+  ?p wdt:P31 wd:Q5 ; wdt:P569 ?b ; wikibase:sitelinks ?s ; rdfs:label ?name . FILTER(lang(?name) = "en")
+  OPTIONAL { ?p wdt:P570 ?d }
+  OPTIONAL { ?p schema:description ?desc . FILTER(lang(?desc) = "en") }
+  OPTIONAL { ?p wdt:P18 ?img }
+  OPTIONAL { ?art schema:about ?p ; schema:isPartOf <https://en.wikipedia.org/> }
+}`;
+    const j = await queued(() => getJSON('https://query.wikidata.org/sparql?format=json', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/sparql-results+json' },
+      body: new URLSearchParams({ query }).toString()
+    }, 50000, 2));
+    for (const r of j.results.bindings) {
+      const id = r.p.value.split('/').pop();
+      if (out.has(id)) continue;
+      out.set(id, {
+        n: r.name.value, b: clean(r.b.value), d: r.d ? clean(r.d.value) : null, l: +r.s.value,
+        t: r.desc ? r.desc.value : '',
+        i: r.img ? r.img.value.replace(/^http:/, 'https:').split('/').pop() : '',      // Commons file name
+        u: r.art ? r.art.value : ''
+      });
+    }
   }
   return out;
 }
 
-module.exports = { contemporariesFor, ping, _test: { buildQuery, isoDate, yearOf } };
+// one birth year → what we keep
+async function buildYear(y, found) {
+  const hits = found || await searchBirths(y);
+  return hits;
+}
+function pick(hits, details, y) {
+  const rows = [];
+  for (const h of hits) {
+    const d = details.get(h.qid); if (!d || /^Q\d+$/.test(d.n)) continue;
+    const by = yearOf(d.b); if (by !== y) continue;                    // only people really born that year
+    if (d.l < MIN_LANGS) continue;
+    rows.push(d);
+  }
+  return rows.sort((a, b) => b.l - a.l).slice(0, KEEP_PER_YEAR);
+}
+
+// ── background catalog build (resumable) ──────────────────────────────────
+const status = { running: false, from: null, to: null, year: null, done: 0, skipped: 0, people: 0, errors: 0, lastError: '', startedAt: null };
+async function buildCatalog(store, from, to) {
+  if (status.running) return status;
+  Object.assign(status, { running: true, from, to, year: null, done: 0, skipped: 0, people: 0, errors: 0, lastError: '', startedAt: new Date().toISOString() });
+  try { await store.set(FLAG, JSON.stringify({ from, to })); } catch (_) {}
+  (async () => {
+    const years = [];
+    for (let y = to; y >= from; y--) if (y !== 0) years.push(y);
+    for (let i = 0; i < years.length; i += 5) {
+      const batch = [];
+      for (const y of years.slice(i, i + 5)) {
+        status.year = y;
+        let have = null; try { have = await store.get(KEY(y)); } catch (_) {}
+        if (have) { status.skipped++; continue; }
+        try { batch.push({ y, hits: await searchBirths(y) }); }
+        catch (e) { status.errors++; status.lastError = `search ${y}: ${e.message}`; }
+      }
+      if (!batch.length) continue;
+      try {
+        const details = await lookup([...new Set(batch.flatMap(b => b.hits.map(h => h.qid)))]);
+        for (const b of batch) {
+          const rows = pick(b.hits, details, b.y);
+          await store.set(KEY(b.y), JSON.stringify(rows));            // an empty list is saved too: "we looked"
+          status.done++; status.people += rows.length;
+        }
+      } catch (e) { status.errors++; status.lastError = `lookup ${batch[0].y}…: ${e.message}`; }
+    }
+    status.running = false; status.year = null;
+    if (!status.errors) { try { await store.del(FLAG); } catch (_) {} }
+    console.log(`People catalog build finished: ${status.done} years, ${status.people} people, ${status.errors} errors`);
+  })().catch(e => { status.running = false; status.lastError = e.message; });
+  return status;
+}
+async function resumeIfNeeded(store) {
+  try { const f = await store.get(FLAG); if (f && !status.running) { const { from, to } = JSON.parse(f); console.log('Resuming people catalog build', from, to); buildCatalog(store, from, to); } } catch (_) {}
+}
+
+// ── the lookup used by the nightly build ──────────────────────────────────
+// ev: { year, month, day, exclude: [names already shown as key figures] }
+async function contemporariesFor(ev, store, { max = 8, debug } = {}) {
+  const y = +ev.year;
+  if (!isFinite(y) || y === 0) return [];
+  const years = []; for (let by = y - MAX_AGE; by <= y; by++) if (by !== 0) years.push(by);
+  const raw = await Promise.all(years.map(by => store.get(KEY(by)).catch(() => null)));
+  const covered = raw.filter(r => r !== null && r !== undefined).length;
+  debug && debug.push(`catalog covers ${covered} of ${years.length} birth years (${years[0]}–${years[years.length - 1]})`);
+  if (covered < years.length * 0.6) return [];                      // not built for this era yet → hide the section
+  const skip = new Set((ev.exclude || []).map(n => String(n).toLowerCase()));
+  const md = (ev.month && ev.day) ? `${String(ev.month).padStart(2, '0')}-${String(ev.day).padStart(2, '0')}` : null;
+  let people = [];
+  for (const r of raw) { if (!r) continue; try { people.push(...JSON.parse(r)); } catch (_) {} }
+  people = people.filter(p => {
+    if (skip.has(p.n.toLowerCase())) return false;
+    const by = yearOf(p.b), dy = p.d ? yearOf(p.d) : 9999;
+    if (by === null || by > y || dy < y) return false;
+    // when the event year is a birth/death year, use the day too — but only if the record has a real day (not a bare "01-01")
+    const bmd = p.b.slice(-5), dmd = p.d ? p.d.slice(-5) : null;
+    if (md && by === y && bmd !== '01-01' && bmd > md) return false;
+    if (md && dy === y && dmd && dmd !== '01-01' && dmd < md) return false;
+    return y - by >= 5;
+  });
+  people.sort((a, b) => b.l - a.l);
+  return people.slice(0, max).map(p => ({
+    name: p.n, born: yearOf(p.b), died: p.d ? yearOf(p.d) : null, age: y - yearOf(p.b), desc: p.t, links: p.l,
+    img: p.i ? `https://commons.wikimedia.org/wiki/Special:FilePath/${p.i}?width=220` : '',
+    url: p.u || `https://en.wikipedia.org/wiki/${encodeURIComponent(p.n.replace(/ /g, '_'))}`
+  }));
+}
+
+// one birth year, end to end, with timings (admin diagnostic; saves nothing unless asked)
+async function testYear(y, store, save) {
+  const t = {}; let t0 = Date.now();
+  const hits = await searchBirths(y); t.searchMs = Date.now() - t0; t0 = Date.now();
+  const details = await lookup(hits.map(h => h.qid)); t.lookupMs = Date.now() - t0;
+  const rows = pick(hits, details, y);
+  if (save && store) await store.set(KEY(y), JSON.stringify(rows));
+  return { year: y, candidates: hits.length, detailed: details.size, kept: rows.length, ...t, saved: !!save,
+           people: rows.map(r => `${r.n} (${r.b.slice(0, 4)}–${r.d ? r.d.slice(0, 4) : ''}) langs=${r.l} img=${!!r.i} — ${r.t}`) };
+}
+
+function getStatus() { return { ...status }; }
+module.exports = { contemporariesFor, buildCatalog, resumeIfNeeded, testYear, getStatus, _test: { catName, yearOf, pick, KEY } };

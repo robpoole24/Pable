@@ -11,6 +11,12 @@ const sources = require('./sources');
 const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
 const contemporaries = require('./contemporaries');
+// permanent key/value store for the people catalog (no expiry)
+const peopleStore = {
+  get: k => redis ? redis.get(k) : Promise.resolve(null),
+  set: (k, v) => redis ? redis.set(k, v) : Promise.resolve(),
+  del: k => redis ? redis.del(k) : Promise.resolve()
+};
 const music   = require('./music');
 const express = require('express');
 const fetch   = require('node-fetch');
@@ -387,13 +393,13 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
   }
 
-  // ── Who else was alive that day (Wikidata) — everyone, any year ──
+  // ── Who else was alive that day — read from the people catalog in Redis (no outside calls) ──
   try {
     const { mm, dd } = getMonthDayPacific();
     const shown = (ev.peopleSummaries || []).map(p => p && p.name).filter(Boolean)
       .concat((ev.curated?.people || []).map(p => p.name));
     goodies.contemporaries = await contemporaries.contemporariesFor(
-      { year: parseInt(ev.year) || 0, month: +mm, day: +dd, exclude: shown }, { max: 8 });
+      { year: parseInt(ev.year) || 0, month: +mm, day: +dd, exclude: shown }, peopleStore, { max: 8 });
   } catch (e) { sources.note('contemporaries', e.message); goodies.contemporaries = []; }
 
   // ── Coins of the period (curated → Smithsonian NNC → The Met → Numista for rulers) ──
@@ -1016,20 +1022,26 @@ app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Admin test: who else was alive on a date? e.g. ?year=1776&month=12&day=14
+// Admin: who else was alive on a date? (reads the people catalog)  e.g. ?year=1776&month=12&day=14
 app.get('/api/contemporaries/test', requireAdmin, async (req, res) => {
   try {
     const debug = [], q = req.query;
-    const t0 = Date.now();
-    const people = await contemporaries.contemporariesFor({ year: +q.year, month: +q.month, day: +q.day, exclude: String(q.exclude || '').split('|').filter(Boolean), fast: true }, { max: 8, debug });
-    res.json({ count: people.length, ms: Date.now() - t0, debug, people: people.map(p => ({ name: p.name, lived: `${p.born}–${p.died}`, age: p.age, desc: p.desc, links: p.links, image: !!p.img })) });
+    const people = await contemporaries.contemporariesFor({ year: +q.year, month: +q.month, day: +q.day, exclude: String(q.exclude || '').split('|').filter(Boolean) }, peopleStore, { max: 8, debug });
+    res.json({ count: people.length, debug, people: people.map(p => ({ name: p.name, lived: `${p.born}–${p.died ?? ''}`, age: p.age, desc: p.desc, languages: p.links, image: !!p.img })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
-
-// Admin: which Wikidata query shapes are fast enough from THIS server?
-app.get('/api/contemporaries/ping', requireAdmin, async (req, res) => {
-  try { res.json(await contemporaries.ping()); } catch (e) { res.status(500).json({ error: e.message }); }
+// Admin: try ONE birth year end to end with timings (saves only with &save=1)  e.g. ?year=1740
+app.get('/api/contemporaries/catalog-test', requireAdmin, async (req, res) => {
+  try { res.json(await contemporaries.testYear(+req.query.year, peopleStore, req.query.save === '1')); }
+  catch (e) { res.status(500).json({ error: e.message }); }
 });
+// Admin: start (or resume) the catalog build in the background, e.g. ?from=1400&to=1990
+app.get('/api/contemporaries/build', requireAdmin, async (req, res) => {
+  const from = parseInt(req.query.from), to = parseInt(req.query.to);
+  if (!isFinite(from) || !isFinite(to) || from > to) return res.status(400).json({ error: 'give from and to (birth years), from <= to' });
+  res.json(await contemporaries.buildCatalog(peopleStore, from, to));
+});
+app.get('/api/contemporaries/status', requireAdmin, (req, res) => res.json(contemporaries.getStatus()));
 
 // Admin: how fast does the Library of Congress answer THIS server?
 app.get('/api/newspapers/ping', requireAdmin, async (req, res) => {
@@ -1040,3 +1052,4 @@ app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname,'public','index.html')));
 app.listen(PORT, () => console.log(`Pable v4 on port ${PORT}`));
+setTimeout(() => contemporaries.resumeIfNeeded(peopleStore), 5 * 60 * 1000);   // pick up an interrupted catalog build
