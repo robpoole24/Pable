@@ -11,6 +11,7 @@ const sources = require('./sources');
 const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
 const contemporaries = require('./contemporaries');
+const words = require('./words');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
   get: k => redis ? redis.get(k) : Promise.resolve(null),
@@ -328,6 +329,17 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     goodies.music = await music.musicFor(ev, ctx);
     if (goodies.music.pending) goodies._pending = { ...(goodies._pending||{}), music: true };
   } catch (e) { sources.note('music', e.message); }
+
+  // ── Words of the Era: words that entered English around the event, checked against Merriam-Webster's first known use ──
+  try {
+    const mwKey = (process.env.MERRIAM_WEBSTER_DICTIONARY_API_KEY || '').trim();
+    if (mwKey) {
+      // a broad page (all of World War I) talks about everything; the event's own sentence comes first
+      const about = ctx.broad ? `${title} ${pageTitle}` : `${title} ${fullText.slice(0, 3000)}`;
+      goodies.wordsOfEra = await words.wordsOfEra({ year, text: about }, w =>
+        cachedJSON(`pable:mw:dict:${w.toLowerCase()}`, 180 * 86400, `https://www.dictionaryapi.com/api/v3/references/collegiate/json/${encodeURIComponent(w.toLowerCase())}?key=${mwKey}`));
+    }
+  } catch (e) { sources.note('words of the era', e.message); }
 
   // ── Books ──────────────────────────────────────────────────────────
   try {

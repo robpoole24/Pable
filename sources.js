@@ -271,7 +271,7 @@ async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
-  return topic('enrich', `v4|${key}|${broadParts(ev, pageTitle).broad ? norm(ev.text || '').slice(0, 80) : ''}|${year}`, async () => {
+  return topic('enrich', `v5|${key}|${broadParts(ev, pageTitle).broad ? norm(ev.text || '').slice(0, 80) : ''}|${year}`, async () => {
     const [people, altNames, places] = await Promise.all([
       peopleFromPages(ev.pages || [], year),
       altNamesFor(pageTitle),
@@ -380,7 +380,8 @@ function refreshCatalogs(force = false) {
     for (const c of channelList()) {
       const k = `pable:yt:cat:${c.handle.toLowerCase()}`;
       const cur = await rget(k);
-      if (!force && cur && cur.videos?.length && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
+      const DLEN = c.kind === 'commentary' ? 1500 : 400;
+      if (!force && cur && cur.videos?.length && (cur.dlen || 400) >= DLEN && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
       try {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);
         if (c.playlist) ch = { id: null, title: c.label, uploads: c.playlist, subs: null, views: null };
@@ -407,7 +408,7 @@ function refreshCatalogs(force = false) {
             const id = s.resourceId?.videoId;
             if (!id || /^(private|deleted) video$/i.test(s.title || '')) continue;
             if (c.only && !c.only.test(`${s.title || ''} ${s.description || ''}`)) continue;   // e.g. only Drunk History on Comedy Central UK
-            videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, 400) });
+            videos.push({ id, t: s.title, th: s.thumbnails?.medium?.url || s.thumbnails?.default?.url || '', d: (s.description || '').slice(0, DLEN) });
           }
           page = d.nextPageToken; if (!page) break;
         }
@@ -420,12 +421,12 @@ function refreshCatalogs(force = false) {
             for (const it of d.items || []) {
               const id = it.id?.videoId, sn = it.snippet || {};
               if (!id || videos.some(v => v.id === id) || !c.only.test(`${sn.title || ''} ${sn.description || ''}`)) continue;
-              videos.push({ id, t: decode(sn.title), th: sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '', d: decode(sn.description || '').slice(0, 400) });
+              videos.push({ id, t: decode(sn.title), th: sn.thumbnails?.medium?.url || sn.thumbnails?.default?.url || '', d: decode(sn.description || '').slice(0, DLEN) });
             }
             sp = d.nextPageToken; if (!sp) break;
           }
         }
-        await rset(k, { handle: c.handle, title: ch.title, subs: ch.subs ?? null, views: ch.views ?? null, at: Date.now(), videos }, 30 * 86400);
+        await rset(k, { handle: c.handle, title: ch.title, subs: ch.subs ?? null, views: ch.views ?? null, at: Date.now(), dlen: DLEN, videos }, 30 * 86400);
         report.push(`${c.handle}: ${videos.length}`);
       } catch (e) {
         report.push(`${c.handle}: ${e.message}`);
@@ -641,7 +642,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v4:yt:${norm(ctx.key).slice(0, 160)}`;
+  const k = `pable:topic:v5:yt:${norm(ctx.key).slice(0, 160)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -900,7 +901,7 @@ function metNamed(o, ctx) {
 
 async function coinsFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('coins', `v4|${ctx.key}|${y}`, async () => {
+  return topic('coins', `v5|${ctx.key}|${y}`, async () => {
     const coins = [];
     let stage = ''; const counts = {};
     const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
@@ -939,7 +940,7 @@ async function coinsFor(ctx, opts = {}) {
     }
     // 4. Numista by country, when the story names no ruler (e.g. "World War I: The Serbian Army recaptures Belgrade")
     stage = 'numista-country';
-    if (nkey && coins.length < 6 && !ctx.rulers.length && y >= 1500) {
+    if (nkey && coins.length < 4 && y >= 1500) {
       for (const place of (ctx.countries || ctx.places || []).slice(0, 2)) {
         if (coins.length >= 8) break;
         try {

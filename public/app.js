@@ -548,8 +548,13 @@ async function loadAllGoodies(ev) {
   }
 
   // 9. Etymology (still client-side — lightweight MW calls)
-  if (archaicTerms.length) renderTasks.push(loadEtymology(grid, archaicTerms));
-  if (archaicTerms.length && ARCHAIC_WORDS.has(archaicTerms[0])) renderTasks.push(loadThesaurus(grid, archaicTerms[0]));
+  // Words of the Era: words that entered English around this time (built on the server, checked against
+  // Merriam-Webster's first known use). The old fixed list only for early events, where it suits.
+  if (g.wordsOfEra?.length) renderWordsOfEra(g.wordsOfEra, year);
+  else if (year < 1700 && archaicTerms.length) {
+    renderTasks.push(loadEtymology(grid, archaicTerms));
+    if (ARCHAIC_WORDS.has(archaicTerms[0])) renderTasks.push(loadThesaurus(grid, archaicTerms[0]));
+  }
 
   // 10. Life & Society (client-side Wikipedia — fast, no quota)
   renderTasks.push(loadLifeAndSociety(grid, keyword, year, fullText, curatedPeopleNames));
@@ -1643,7 +1648,24 @@ async function loadPrimarySources(grid, keyword, year, people=[]) {
   fillSlot('g-primary','📜','Primary Sources & Chronicles',html,'Project Gutenberg · Internet Archive');
 }
 
-// ─── GOODIE 10: ETYMOLOGY ────────────────────────────────────────────
+// ─── GOODIE 10: WORDS OF THE ERA ─────────────────────────────────────
+function renderWordsOfEra(list, year) {
+  const html = `<p class="word-lede">Words that were new around ${escH(year)}:</p>` + list.map(e => `
+    <div class="word-item">
+      <div><span class="word-term">${escH(e.word)}</span><span class="word-pos">${escH(e.pos || '')}</span>
+        ${e.firstUse ? `<span class="word-first">first known use: ${escH(e.firstUse)}</span>` : ''}
+        <button type="button" class="word-say" data-w="${escH(e.word)}" aria-label="Hear ${escH(e.word)}">🔊</button></div>
+      ${e.definition ? `<div class="word-definition">${escH(e.definition)}</div>` : ''}
+      ${e.note ? `<div class="word-note">${escH(e.note)}</div>` : ''}
+      ${e.etymology ? `<div class="word-etymology">⟐ Where it comes from: ${escH(e.etymology)}</div>` : ''}
+    </div>`).join('');
+  fillSlot('g-etymology', '📜', 'Words of the Era', html, 'Merriam-Webster Collegiate Dictionary · first known use and etymology');
+  document.querySelectorAll('#g-etymology .word-say').forEach(b => b.addEventListener('click', () => {
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(b.dataset.w); u.rate = 0.85; speechSynthesis.speak(u); } catch (_) {}
+  }));
+}
+
+// ─── GOODIE 10b: ETYMOLOGY (early events) ────────────────────────────
 async function loadEtymology(grid, terms) {
   const entries = await Promise.all(terms.map(async word=>{
     try {
