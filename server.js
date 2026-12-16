@@ -12,6 +12,7 @@ const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
 const contemporaries = require('./contemporaries');
 const words = require('./words');
+const newsreels = require('./newsreels');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
   get: k => redis ? redis.get(k) : Promise.resolve(null),
@@ -246,7 +247,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     const yt = await sources.youtubeFor(ctx);
     const curatedVids = (curated.videos||[]).map(v => ({ id:v.id, title:v.title, channel:v.channel,
       thumb:`https://img.youtube.com/vi/${v.id}/mqdefault.jpg`, why:'curated' }));
-    goodies.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,12);
+    goodies.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,50);
     goodies.periodVideos  = yt.periodVideos;
     goodies.funVideos     = yt.funVideos || [];
     if (yt.pending) goodies._pending = { ...(goodies._pending||{}), youtube: true };
@@ -330,6 +331,11 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     if (goodies.music.pending) goodies._pending = { ...(goodies._pending||{}), music: true };
   } catch (e) { sources.note('music', e.message); }
 
+  // ── Newsreels of the time (1930–1970 by default): from the imported channel lists, no YouTube quota ──
+  try {
+    goodies.newsreels = await newsreels.newsreelsFor(ctx, { max: 50, eraConflict: sources.eraConflict });
+  } catch (e) { sources.note('newsreels', e.message); goodies.newsreels = []; }
+
   // ── Words of the Era: words that entered English around the event, checked against Merriam-Webster's first known use ──
   try {
     const mwKey = (process.env.MERRIAM_WEBSTER_DICTIONARY_API_KEY || '').trim();
@@ -377,9 +383,9 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     }
 
     for (const q of queries.slice(0,4)) {
-      if (books.length >= 8) break;
+      if (books.length >= 20) break;
       // Open Library
-      const olData = await apiFetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,cover_i`).catch(()=>({docs:[]}));
+      const olData = await apiFetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=key,title,author_name,first_publish_year,cover_i`).catch(()=>({docs:[]}));
       for (const b of (olData.docs||[])) {
         const t = (b.title||'').toLowerCase();
         if (!bookFits(b.title, q)) continue;
@@ -390,7 +396,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       }
       // Google Books
       if (booksKey) {
-        const gbData = await apiFetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=4&langRestrict=en&key=${booksKey}`).catch(()=>({items:[]}));
+        const gbData = await apiFetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=10&langRestrict=en&key=${booksKey}`).catch(()=>({items:[]}));
         for (const item of (gbData.items||[])) {
           const vol = item.volumeInfo, t=(vol.title||'').toLowerCase();
           if (!bookFits(vol.title, q)) continue;
@@ -402,14 +408,14 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
         }
       }
     }
-    goodies.books = books.slice(0,8);
+    goodies.books = books.slice(0,20);
   } catch {}
 
   // ── Newspapers — pages from the days right after the event that report it, with the story marked ──
   if (hasNewspaper) {
     try {
       // the nightly build starts these early so they overlap with everything else (see buildAndCacheAllGoodies)
-      goodies.newspapers = await (opts.newspapers || newspapers.newspapersFor(newspaperArgs(ev), { max: 5 }));
+      goodies.newspapers = await (opts.newspapers || newspapers.newspapersFor(newspaperArgs(ev), { max: 10 }));
     } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
   }
 
@@ -633,7 +639,7 @@ async function buildAndCacheAllGoodies(events, today, { force = false } = {}) {
   const paperJobs = events.map((ev, i) => {
     const y = parseInt(ev.year) || 0;
     if (alreadyBuilt[i] || y < 1770 || y > 1963) return null;
-    return newspapers.newspapersFor(newspaperArgs(ev), { max: 5 }).catch(e => { sources.note('newspapers', e.message); return []; });
+    return newspapers.newspapersFor(newspaperArgs(ev), { max: 10 }).catch(e => { sources.note('newspapers', e.message); return []; });
   });
   for (let i = 0; i < events.length; i++) {
     const ev        = events[i];
@@ -753,7 +759,7 @@ async function retryPendingYouTube() {
       const yt = await sources.youtubeFor(ctx).catch(()=>null);
       if (!yt || yt.pending) break;                     // still out of quota — try next hour
       const curatedVids = (g.youtubeVideos||[]).filter(v => v.why === 'curated');
-      g.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,12);
+      g.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,50);
       g.periodVideos  = yt.periodVideos;
       g.funVideos     = yt.funVideos || [];
       delete g._pending.youtube;
@@ -1096,6 +1102,22 @@ app.get('/api/contemporaries/build', requireAdmin, async (req, res) => {
   res.json(await contemporaries.buildCatalog(peopleStore, from, to));
 });
 app.get('/api/contemporaries/status', requireAdmin, (req, res) => res.json(contemporaries.getStatus()));
+
+// Admin: what's in the newsreel lists, by channel
+app.get('/api/newsreels/status', requireAdmin, async (req, res) => {
+  try { res.json(await newsreels.status()); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+// Admin: newsreels for one event, e.g. ?title=Attack_on_Pearl_Harbor&year=1941&text=...
+app.get('/api/newsreels/test', requireAdmin, async (req, res) => {
+  try {
+    const title = String(req.query.title || '').replace(/_/g, ' ');
+    const ev = { year: +req.query.year, text: req.query.text ? String(req.query.text) : title, pages: [{ title }], keyPeople: String(req.query.people || '').split('|').filter(Boolean).map(name => ({ name })) };
+    const ctx = sources.contextFor(ev);
+    const debug = [];
+    const reels = await newsreels.newsreelsFor(ctx, { max: 50, eraConflict: sources.eraConflict, debug });
+    res.json({ count: reels.length, looked_for: debug, reels: reels.map(r => `${r.year ?? '?'} · ${r.title} — ${r.channel} [${r.why}]`) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
 
 // Admin: how fast does the Library of Congress answer THIS server?
 app.get('/api/newspapers/ping', requireAdmin, async (req, res) => {

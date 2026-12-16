@@ -271,7 +271,7 @@ async function warmImages(papers) {
 
 // ── Public: papers that report this event ─────────────────────────────────
 // ev: { year, month, day, title (Wikipedia page title), text (event sentence), people: [names] }
-async function newspapersFor(ev, { max = 5, debug = null } = {}) {
+async function newspapersFor(ev, { max = 10, debug = null } = {}) {
   const year = +ev.year;
   if (!(year >= 1770 && year <= 1963) || !ev.month || !ev.day) return [];
   const queries = queryTerms(ev);
@@ -282,7 +282,7 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
     if (found.length >= max) break;
     let results = [];
     try {
-      const d = await locGet(`https://www.loc.gov/collections/chronicling-america/?q=${enc(terms.join(' '))}&dates=${d0}/${d1}&fo=json&c=10&dl=page&at=results,pagination`);
+      const d = await locGet(`https://www.loc.gov/collections/chronicling-america/?q=${enc(terms.join(' '))}&dates=${d0}/${d1}&fo=json&c=20&dl=page&at=results,pagination`);
       results = d.results || [];
     } catch (e) { debug?.push(`search ${terms.join('+')}: ${e.message}`); continue; }
     debug?.push(`search ${terms.join('+')} ${d0}..${d1}: ${results.length} pages`);
@@ -311,7 +311,7 @@ async function newspapersFor(ev, { max = 5, debug = null } = {}) {
         debug?.push(`  keep ${key}: ${a.hl.length} marks, ${article.length} characters of text, ${pages.length} pages`);
       } catch (e) { debug?.push(`  words ${key}: ${e.message}`); }
     }
-    if (found.length >= 2) break;      // the most precise query already worked
+    if (found.length >= 6) break;      // the most precise query already found plenty
   }
   const out = found.sort((a, b) => b.score - a.score || a.isoDate.localeCompare(b.isoDate)).slice(0, max);
   if (!debug) await warmImages(out);            // nightly build: have the pictures ready before anyone asks

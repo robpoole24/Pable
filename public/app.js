@@ -412,7 +412,7 @@ async function loadAllGoodies(ev) {
   const GOODIE_ORDER = [
     'g-video-curated', 'g-figures', 'g-alive', 'g-images', 'g-fun', 'g-met', 'g-artifacts',
     'g-coins', 'g-cooking', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
-    'g-archive-audio', 'g-newspapers', 'g-primary', 'g-etymology',
+    'g-archive-audio', 'g-newsreels', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
     'g-map', 'g-nasa', 'g-gdelt', 'g-guardian', 'g-newsdata', 'g-texts'
   ];
@@ -448,7 +448,10 @@ async function loadAllGoodies(ev) {
     if (fun.length) fillSlot('g-fun', '🎭', 'Fun History', videoSliderHTML('fun', fun, FUN_NOTE), 'Weird History · History Buffs · Drunk History');
     const cook = (g.periodVideos || []).filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
     if (cook.length) fillSlot('g-cooking', '🍲', 'Cooking & Life of the Era', videoSliderHTML('cook', cook, ''), 'Tasting History · Townsends · The Victorian Way · Handed Down Kitchen and more');
-    if (fun.length || cook.length) setTimeout(initVideoSliders, 0);
+    const reels = (g.newsreels || []).filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
+    if (reels.length) fillSlot('g-newsreels', '🎞', 'Newsreels of the Day', videoSliderHTML('reels', reels, 'Shown in cinemas at the time. The language and views are those of the day.'),
+      'British Pathé · Universal Newsreels · AP Archive · British Movietone · The Newsreel Archive · Periscope Film');
+    if (fun.length || cook.length || reels.length) setTimeout(initVideoSliders, 0);
   }
 
   // 1b. Who else was alive that day (cached from server)
@@ -869,7 +872,7 @@ function renderVideoRail(g, ev) {
   if (!rail || !layout) return;
   const seen = new Set();
   // the rail is the real history; Fun History and Cooking of the Era get their own sliders in the goodies
-  railVideos = (g.youtubeVideos || []).filter(v => v.id && !isFunChannel(v) && !seen.has(v.id) && seen.add(v.id)).map(v => ({ ...v, tag: '' })).slice(0, 16);
+  railVideos = (g.youtubeVideos || []).filter(v => v.id && !isFunChannel(v) && !seen.has(v.id) && seen.add(v.id)).map(v => ({ ...v, tag: '' })).slice(0, 50);
   if (!railVideos.length) { rail.hidden = true; layout.classList.add('no-rail'); return; }
   const anyFun = false;
   rail.innerHTML = `
@@ -1166,7 +1169,7 @@ async function loadImages(grid, keyword, year, isSpace, people=[]) {
   const metImgs = await fetchMetMuseum(keyword, year, people);
   images.push(...metImgs);
 
-  const display = images.filter((img,i,a)=>a.findIndex(x=>x.url===img.url)===i).slice(0,12);
+  const display = images.filter((img,i,a)=>a.findIndex(x=>x.url===img.url)===i).slice(0,30);
   if (!display.length) return;
 
   const html = `<div class="images-grid">${display.map(img=>`
@@ -1968,12 +1971,12 @@ async function loadBooks(grid, keyword, eventTitle, people=[], year=0, curatedBo
       });
     } catch {}
 
-    if (books.length >= 8) break;
+    if (books.length >= 20) break;
   }
 
   if (!books.length) return;
   const colors = ['#8B4513','#4A3728','#2C1A0E','#A07840','#6B3A2A','#3D2B1A'];
-  const html = books.slice(0,8).map((b,i)=>`
+  const html = books.slice(0,20).map((b,i)=>`
     <div class="book-item">
       <div class="book-cover">
         ${b.coverUrl

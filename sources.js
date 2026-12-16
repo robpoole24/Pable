@@ -19,6 +19,7 @@
    same events come round on the same date next year.
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
+const films = require('./films');
 const fetch = require('node-fetch');
 
 const UA = 'PableHistoryApp/5.0 (educational; robpoole24@gmail.com)';
@@ -531,6 +532,8 @@ function periodFits(text, ctx) {
 async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
   const direct = [], period = [], fun = [];
+  // Films about this event, so History Buffs' "how accurate is this movie?" breakdown can be found
+  const filmList = films.filmsFor(ctx.year, [ctx.text, ...(ctx.eventNames || []), ...(ctx.specificNames || []), ...(ctx.peopleNames || [])].join(' | '));
   for (const ch of cats) {
     const funCh = isFun(ch);
     const into = funCh ? fun : direct;
@@ -548,6 +551,10 @@ async function catalogMatches(ctx) {
         if (ps >= 4 && periodFits(v.t, ctx)) period.push({ s: ps, subs: ch.subs || 0, v: fromCatalog(v, ch, 'period', ps) });
         continue;
       }
+      if (ch.kind === 'commentary' && filmList.length) {
+        const film = films.filmInTitle(v.t, filmList);
+        if (film) { const fs = film.specific ? 14 : 9; fun.push({ s: fs, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, 'film', fs), film: film.title } }); continue; }
+      }
       const ns = nameScore(v.t, ctx);
       if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx, ch.kind === 'commentary');
@@ -560,8 +567,8 @@ async function catalogMatches(ctx) {
   }
   const top = (a, n) => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs)).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
   // a dated playlist can match dozens: keep the cooking slider varied (at most 4 from any one channel)
-  const varied = (list, n) => { const per = {}; return list.filter(v => (per[v.channel] = (per[v.channel] || 0) + 1) <= 4).slice(0, n); };
-  return { direct: top(direct, 10), period: varied(top(period, 40), 10), fun: top(fun, 10) };
+  const varied = (list, n) => { const per = {}; return list.filter(v => (per[v.channel] = (per[v.channel] || 0) + 1) <= 12).slice(0, n); };
+  return { direct: top(direct, 50), period: varied(top(period, 80), 40), fun: top(fun, 40) };
 }
 
 // Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
@@ -611,7 +618,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     let pending = false;
     const add = (items) => {
       for (const v of items) {
-        if (videos.length >= 24) break;
+        if (videos.length >= 70) break;
         if (videos.some(x => x.id === v.id)) continue;
         const sc = nameScore(v.title + ' ' + (v.desc || ''), ctx);
         if (sc < 6) continue;                                                   // must actually be about the event
@@ -636,13 +643,13 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
       if (e instanceof QuotaError) pending = true; else note('youtube search', e.message);
     }
     videos.sort((a, b) => (b.rank || 0) - (a.rank || 0));               // specific at the front, general at the end
-    videos.splice(12);
+    videos.splice(50);
     funVideos.sort((a, b) => (b.rank || 0) - (a.rank || 0));
-    return { videos, funVideos: funVideos.slice(0, 10), periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 10), pending };
+    return { videos, funVideos: funVideos.slice(0, 40), periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 40), pending };
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v5:yt:${norm(ctx.key).slice(0, 160)}`;
+  const k = `pable:topic:v6:yt:${norm(ctx.key).slice(0, 160)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -901,23 +908,23 @@ function metNamed(o, ctx) {
 
 async function coinsFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('coins', `v5|${ctx.key}|${y}`, async () => {
+  return topic('coins', `v6|${ctx.key}|${y}`, async () => {
     const coins = [];
     let stage = ''; const counts = {};
-    const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 10) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
+    const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 24) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
 
     // 0. Rulers in the story: Nomisma (type-by-issuer) then Wikimedia Commons ruler categories
-    stage = 'nomisma'; try { push(await nomismaCoins(ctx)); if (coins.length < 4) push(await nomismaByMint(ctx)); } catch (e) { note('nomisma', e.message); }
-    stage = 'commons'; if (coins.length < 6) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
+    stage = 'nomisma'; try { push(await nomismaCoins(ctx)); if (coins.length < 10) push(await nomismaByMint(ctx)); } catch (e) { note('nomisma', e.message); }
+    stage = 'commons'; if (coins.length < 16) { try { push(await commonsCoins(ctx)); } catch (e) { note('commons coins', e.message); } }
 
     // (Smithsonian NMAH coins skipped: its open API publishes no image links for coin records.)
 
     // 2. The Met — coins made within ~30 years, from the right place when known
-    if (coins.length < 8) {
+    if (coins.length < 20) {
       try {
         stage = 'met'; const tries = [...ctx.rulers.slice(0, 2).map(p => ({ q: `${p.name} coin` })), ...ctx.places.slice(0, 2).map(p => ({ geoLocation: p })), ...cultureWords(ctx).slice(0, 2).map(w => ({ q: `${w} coin` }))]; if (!tries.length) tries.push({});
         for (const extra of tries) {
-          if (coins.length >= 8) break;
+          if (coins.length >= 20) break;
           const ids = await metSearch({ q: 'coin', hasImages: 'true', dateBegin: y - 30, dateEnd: y + 30, ...extra });
           const objs = await metObjects(ids.slice(0, 18));
           push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && (metPlaceOK(o, ctx) || metNamed(o, ctx))
@@ -928,7 +935,7 @@ async function coinsFor(ctx, opts = {}) {
 
     // 3. Numista — only for rulers, and only coins dated to their time
     stage = 'numista'; const nkey = (process.env.NUMISTA_API_KEY || '').trim();
-    if (nkey && coins.length < 8) {
+    if (nkey && coins.length < 20) {
       for (const p of ctx.rulers.slice(0, 2)) {
         try {
           const d = await getJSON(`https://api.numista.com/v3/types?q=${enc(p.name)}&lang=en&count=10&category=coin`, { headers: { 'Numista-API-Key': nkey } });
@@ -940,9 +947,9 @@ async function coinsFor(ctx, opts = {}) {
     }
     // 4. Numista by country, when the story names no ruler (e.g. "World War I: The Serbian Army recaptures Belgrade")
     stage = 'numista-country';
-    if (nkey && coins.length < 4 && y >= 1500) {
+    if (nkey && coins.length < 10 && y >= 1500) {
       for (const place of (ctx.countries || ctx.places || []).slice(0, 2)) {
-        if (coins.length >= 8) break;
+        if (coins.length >= 20) break;
         try {
           const d = await getJSON(`https://api.numista.com/v3/types?q=${enc(place)}&lang=en&count=50&category=coin`, { headers: { 'Numista-API-Key': nkey } });
           push((d.types || []).filter(t => t.obverse_thumbnail && t.min_year != null && norm(t.issuer?.name || '').includes(norm(place).split(' ')[0])
@@ -977,7 +984,7 @@ async function artForRaw(ctx, opts = {}) {
   const y = ctx.year;
   return topic('art', `v4|${ctx.key}|${y}`, async () => {
     const art = [];
-    const push = (arr, max = 14) => { for (const a of arr) if (a.url && !art.some(x => x.url === a.url) && art.length < max) art.push(a); };
+    const push = (arr, max = 30) => { for (const a of arr) if (a.url && !art.some(x => x.url === a.url) && art.length < max) art.push(a); };
     const span = y < 1000 ? 75 : y < 1800 ? 40 : 15;
 
     // The Met — the people, the place, the event, from the period
@@ -1006,7 +1013,7 @@ async function artForRaw(ctx, opts = {}) {
     // Smithsonian — portraits and objects of the people (great for American history)
     try {
       for (const p of ctx.peopleNames.slice(0, 2)) {
-        if (art.length >= 14) break;
+        if (art.length >= 30) break;
         push(await siItems(await siSearch(`"${p.replace(/"/g, '')}" AND online_media_type:Images`, 6), 'art'));
       }
     } catch (e) { note('smithsonian art', e.message); }
@@ -1028,6 +1035,7 @@ function contextFor(ev) {
   return {
     // a broad page ("World War I") is shared by many events: the key must name this one
     key: bp.broad ? `${pageTitle}|${bp.body.slice(0, 80)}` : (pageTitle || String(ev.text || '').slice(0, 80)),
+    text: String(ev.text || '').replace(/\[\[.*?\]\]/g, ''),
     year: parseInt(ev.year, 10) || 0,
     eventNames: uniq([pageTitle, ...(ev.altNames || [])]).slice(0, 4),
     peopleNames,
