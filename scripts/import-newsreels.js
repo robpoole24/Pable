@@ -3,6 +3,7 @@
 
    node scripts/import-newsreels.js newsreels-clean.csv            (a "channel" column names each row's channel)
    node scripts/import-newsreels.js --channel "British Pathé" pathe.csv
+   node scripts/import-newsreels.js --channel "British Movietone" movietone.tsv   (a yt-dlp list: id<TAB>title per line)
    node scripts/import-newsreels.js --channel "AP Archive" ap1.csv ap2.csv
 
    The database comes from DATABASE_URL, or --db "postgresql://…" (use the Postgres service's
@@ -42,7 +43,11 @@ const idFrom = v => { const s = String(v || '').trim(); const m = /(?:v=|youtu\.
   await ensureSchema(p);
   for (const file of files) {
     const channel = channelArg || path.basename(file).replace(/\.csv$/i, '').replace(/[_-]+/g, ' ');
-    const rows = parseCSV(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    // A yt-dlp list (.tsv / .txt): one video per line, "id<TAB>title", no header
+    const tsv = /\.(tsv|txt)$/i.test(file);
+    const rows = tsv ? [['url', 'title'], ...raw.split(/\r?\n/).filter(l => l.includes('\t')).map(l => { const t = l.indexOf('\t'); return [l.slice(0, t).trim(), l.slice(t + 1).trim()]; })]
+                     : parseCSV(raw);
     const head = rows.shift().map(h => h.trim().toLowerCase());
     const ti = head.findIndex(h => /^(video ?)?title$|^name$/.test(h));
     const ui = head.findIndex(h => /url|link|video ?id|^id$/.test(h));
@@ -61,9 +66,11 @@ const idFrom = v => { const s = String(v || '').trim(); const m = /(?:v=|youtu\.
         yrs.push(given >= 1880 && given <= 2030 ? given : yearFromTitle(t)); descs.push(di >= 0 ? String(r[di] || '').trim().slice(0, 2000) || null : null);
       }
       if (!ids.length) continue;
+      // an import only adds: a year or description found earlier is never blanked out
       await p.query(`INSERT INTO newsreel_clips (video_id, channel, title, yr, description)
         SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::text[])
-        ON CONFLICT (video_id) DO UPDATE SET channel = EXCLUDED.channel, title = EXCLUDED.title, yr = EXCLUDED.yr, description = EXCLUDED.description`, [ids, chans, titles, yrs, descs]);
+        ON CONFLICT (video_id) DO UPDATE SET channel = EXCLUDED.channel, title = EXCLUDED.title,
+          yr = COALESCE(EXCLUDED.yr, newsreel_clips.yr), description = COALESCE(EXCLUDED.description, newsreel_clips.description)`, [ids, chans, titles, yrs, descs]);
       done += ids.length;
       process.stdout.write(`\r${channel}: ${done.toLocaleString()} imported`);
     }
