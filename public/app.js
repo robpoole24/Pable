@@ -636,7 +636,7 @@ async function loadAllGoodies(ev) {
   if (currencyMention) renderTasks.push(loadInflation(grid, currencyMention, year));
 
   // 15–16. Map (Leaflet: street + satellite) with NASA imagery merged in for space events
-  if (coords) renderTasks.push(loadMap(grid, coords, keyword, year, ev.infoboxMapUrl, isSpace));
+  if (coords) renderTasks.push(loadMap(grid, coords, keyword, year, ev.infoboxMapUrl, isSpace, cachedGoodies?.historicMaps || []));
   else if (isSpace) renderTasks.push(loadNASA(grid, keyword, year));
 
   await Promise.allSettled(renderTasks);
@@ -2034,13 +2034,27 @@ async function loadInflation(grid, mention, year) {
 }
 
 // ─── GOODIE 16: MAP ──────────────────────────────────────────────────
-async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null, nasaToo=false) {
+async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null, nasaToo=false, oldMaps=[]) {
   const lat = Number(coords.lat), lon = Number(coords.lon);
   if (!isFinite(lat) || !isFinite(lon)) return;
   const mapId = `map-${Date.now()}`;
   const worldview = `https://worldview.earthdata.nasa.gov/?v=${(lon-4).toFixed(2)},${(lat-2.5).toFixed(2)},${(lon+4).toFixed(2)},${(lat+2.5).toFixed(2)}`;
-  fillSlot('g-map', '🗺', 'Where This Happened — and Where It Is Today', `
-    <p class="goodie-context">Switch to satellite view to see the place as it looks now.</p>
+  oldMaps = (oldMaps || []).filter(m => m && m.annotation);
+  const thenNow = oldMaps.length ? `
+    <div class="thennow" id="${mapId}-tn">
+      <div class="tn-maps" role="group" aria-label="Old maps of this place">
+        ${oldMaps.map((m, i) => `<button type="button" class="tn-chip${i ? '' : ' active'}" data-i="${i}" aria-pressed="${i ? 'false' : 'true'}" title="${escH(m.label)} · ${escH(m.provider)}"><b>${escH(m.year)}</b> ${escH(m.label.length > 48 ? m.label.slice(0, 46) + '…' : m.label)}</button>`).join('')}
+      </div>
+      <label class="tn-slider"><span>Then</span>
+        <input type="range" min="0" max="100" value="0" step="0.5" aria-label="Swipe from the old map to today's map"/>
+        <span>Now</span></label>
+      <div class="tn-caption" aria-live="polite"></div>
+    </div>` : '';
+  fillSlot('g-map', '🗺', oldMaps.length ? 'Then vs. Now — Where This Happened' : 'Where This Happened — and Where It Is Today', `
+    <p class="goodie-context">${oldMaps.length
+      ? `An old map of this place, laid over today's map. Drag the divider to the right to uncover the place as it is today, or pick another map.`
+      : 'Switch to satellite view to see the place as it looks now.'}</p>
+    ${thenNow}
     ${infoboxMapUrl ? `
       <div class="map-historic">
         <img src="${escH(infoboxMapUrl)}" alt="Historical map" loading="lazy" onerror="this.closest('.map-historic').remove()"/>
@@ -2053,7 +2067,7 @@ async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null, nasaToo=
       <a href="https://www.davidrumsey.com/luna/servlet/view/search?q=${encodeURIComponent(keyword)}" target="_blank" rel="noopener" class="archive-link">Historical maps (Rumsey) →</a>
     </div>
     <div id="${mapId}-nasa"></div>
-  `, 'OpenStreetMap · Esri World Imagery · Leaflet · NASA · David Rumsey Historical Maps · Wikipedia');
+  `, `OpenStreetMap · Esri World Imagery · Leaflet · NASA · David Rumsey Historical Maps · Wikipedia${oldMaps.length ? ' · Old maps warped by Allmaps (allmaps.org)' : ''}`);
   await Promise.all([
     loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'),
     loadCSS('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css')
@@ -2064,12 +2078,75 @@ async function loadMap(grid, coords, keyword, year, infoboxMapUrl=null, nasaToo=
         { attribution: '© OpenStreetMap contributors', maxZoom: 19 });
       const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         { attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community', maxZoom: 18 });
-      const map = L.map(mapId, { scrollWheelZoom: false, layers: [street] }).setView([lat, lon], 7);
+      const map = L.map(mapId, { scrollWheelZoom: false, layers: [street], zoomAnimationThreshold: 1 }).setView([lat, lon], 7);
       L.control.layers({ 'Map today': street, 'Satellite today': satellite }, null, { collapsed: false }).addTo(map);
-      L.marker([lat, lon]).addTo(map).bindPopup(`<b>${escH(keyword)}</b><br>${escH(year)}`).openPopup();
+      const pin = L.marker([lat, lon]).addTo(map).bindPopup(`<b>${escH(keyword)}</b><br>${escH(year)}`);
+      if (!oldMaps.length) pin.openPopup();
+      if (oldMaps.length) startThenNow(map, mapId, oldMaps, lat, lon);
     } catch (e) { console.error('Leaflet:', e); }
   }, 150);
   if (nasaToo) await loadNASA(grid, keyword, year, `${mapId}-nasa`);
+}
+
+// ─── Then vs. Now: an old map warped over today's map (Allmaps), with a fade slider ───
+async function startThenNow(map, mapId, oldMaps, lat, lon) {
+  const box = document.getElementById(`${mapId}-tn`); if (!box) return;
+  const caption = box.querySelector('.tn-caption'), slider = box.querySelector('input[type=range]');
+  if (!window.AllmapsLeaflet) await new Promise(r => {
+    const el = document.createElement('script'); el.src = '/vendor/allmaps-leaflet.js?v=1';
+    el.onload = el.onerror = r; setTimeout(r, 20000); document.head.appendChild(el);
+  });
+  if (!window.AllmapsLeaflet || !document.createElement('canvas').getContext('webgl2')) { box.remove(); return; }
+  // Swipe: the old map covers the view; dragging right uncovers today's map up to the divider.
+  if (!map.getPane('thenPane')) { map.createPane('thenPane'); map.getPane('thenPane').style.zIndex = 250; }
+  const pane = map.getPane('thenPane');
+  const layer = new AllmapsLeaflet.WarpedMapLayer(undefined, { pane: 'thenPane' }).addTo(map);
+  const holder = map.getContainer();
+  const divider = document.createElement('div');
+  divider.className = 'tn-divider'; divider.setAttribute('aria-hidden', 'true');
+  divider.innerHTML = '<div class="tn-handle"><span>‹</span><span>›</span></div>';
+  holder.appendChild(divider);
+  L.DomEvent.disableClickPropagation(divider);
+  const clip = () => {
+    const size = map.getSize(), x = Math.round(size.x * slider.value / 100);
+    const nw = map.containerPointToLayerPoint([x, 0]), se = map.containerPointToLayerPoint([size.x, size.y]);
+    pane.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${nw.x}px)`;
+    divider.style.left = `${x}px`;
+    divider.classList.toggle('at-start', x < 20); divider.classList.toggle('at-end', x > size.x - 20);
+  };
+  slider.value = 0;
+  slider.addEventListener('input', clip);
+  map.on('move zoom resize viewreset', clip);
+  let dragging = false;
+  const toSlider = e => { const r = holder.getBoundingClientRect(); slider.value = Math.max(0, Math.min(100, (e.clientX - r.left) / r.width * 100)); clip(); };
+  divider.addEventListener('pointerdown', e => { dragging = true; divider.setPointerCapture(e.pointerId); map.dragging.disable(); e.preventDefault(); });
+  divider.addEventListener('pointermove', e => { if (dragging) toSlider(e); });
+  const stop = () => { if (dragging) { dragging = false; map.dragging.enable(); } };
+  divider.addEventListener('pointerup', stop); divider.addEventListener('pointercancel', stop);
+  clip();
+  let current = null, token = 0;
+  const show = async i => {
+    const m = oldMaps[i], my = ++token;
+    box.querySelectorAll('.tn-chip').forEach((c, j) => { c.classList.toggle('active', j === i); c.setAttribute('aria-pressed', j === i ? 'true' : 'false'); });
+    caption.textContent = `Loading ${m.year} map…`;
+    try {
+      if (current) layer.clear();
+      current = m;
+      await layer.addGeoreferenceAnnotationByUrl(m.annotation);
+      if (my !== token) return;
+      const b = layer.getBounds();
+      if (b) { map.fitBounds(b, { maxZoom: 15, padding: [8, 8] }); if (!map.getBounds().contains([lat, lon])) map.setView([lat, lon], map.getZoom()); }
+      clip();
+      caption.innerHTML = `<b>${escH(m.year)}</b> · ${escH(m.label)} · ${escH(m.provider)} · <a href="https://viewer.allmaps.org/?url=${encodeURIComponent(m.annotation)}" target="_blank" rel="noopener">open full map →</a>`;
+    } catch (e) {
+      if (my !== token) return;
+      const chip = box.querySelector(`.tn-chip[data-i="${i}"]`); if (chip) chip.remove();
+      const next = [...box.querySelectorAll('.tn-chip')][0];
+      if (next) show(+next.dataset.i); else box.remove();
+    }
+  };
+  box.querySelectorAll('.tn-chip').forEach(c => c.addEventListener('click', () => show(+c.dataset.i)));
+  show(0);
 }
 
 // ─── NASA imagery — shown inside the map section when there is one, else as its own section ───

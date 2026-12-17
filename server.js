@@ -13,6 +13,7 @@ const newspapers = require('./newspapers');
 const contemporaries = require('./contemporaries');
 const words = require('./words');
 const newsreels = require('./newsreels');
+const historicmaps = require('./historicmaps');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
   get: k => redis ? redis.get(k) : Promise.resolve(null),
@@ -335,6 +336,12 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
   try {
     goodies.newsreels = await newsreels.newsreelsFor(ctx, { max: 50, eraConflict: sources.eraConflict });
   } catch (e) { sources.note('newsreels', e.message); goodies.newsreels = []; }
+
+  // ── Then vs. Now: georeferenced old maps of the event's spot from around its year (imported from Allmaps) ──
+  try {
+    const here = ev.coordinates || ev.pages?.[0]?.coordinates;
+    goodies.historicMaps = here ? await historicmaps.historicMapsFor({ lat: here.lat, lon: here.lon, year }, { max: 12 }) : [];
+  } catch (e) { sources.note('historicmaps', e.message); goodies.historicMaps = []; }
 
   // ── Words of the Era: words that entered English around the event, checked against Merriam-Webster's first known use ──
   try {
@@ -1116,6 +1123,15 @@ app.get('/api/newsreels/test', requireAdmin, async (req, res) => {
     const debug = [];
     const reels = await newsreels.newsreelsFor(ctx, { max: 50, eraConflict: sources.eraConflict, debug });
     res.json({ count: reels.length, looked_for: debug, reels: reels.map(r => `${r.year ?? '?'} · ${r.title} — ${r.channel} [${r.why}]`) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin: Then vs. Now maps — how many are imported, and which a spot and year would get
+app.get('/api/historicmaps/status', requireAdmin, async (req, res) => res.json(await historicmaps.status()));
+app.get('/api/historicmaps/test', requireAdmin, async (req, res) => {
+  try {
+    const maps = await historicmaps.historicMapsFor({ lat: req.query.lat, lon: req.query.lon, year: req.query.year }, { max: 12 });
+    res.json({ count: maps.length, maps: maps.map(m => `${m.year} · ${m.label} — ${m.provider} (${m.annotation})`) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

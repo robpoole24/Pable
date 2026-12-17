@@ -1014,6 +1014,25 @@ body.modal-open { overflow: hidden; }
 .map-historic { margin-bottom: 12px; }
 .map-historic img { width: 100%; border: 1px solid var(--gold); border-radius: 2px; display: block; }
 .map-links { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
+/* Then vs. Now — old map over today's map */
+.thennow { margin-bottom: 10px; }
+.tn-maps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.tn-chip { flex: 0 0 auto; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: inherit; font-size: .82rem;
+  padding: 5px 10px; border: 1px solid var(--gold); border-radius: 14px; background: transparent; color: inherit; cursor: pointer; }
+.tn-chip b { margin-right: 4px; }
+.tn-chip.active { background: var(--gold); color: #1a1208; }
+.tn-chip:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tn-slider { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: .85rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.tn-slider input { flex: 1; accent-color: var(--gold); }
+.tn-caption { font-size: .82rem; opacity: .85; min-height: 1.2em; }
+.live-map { position: relative; }
+.tn-divider { position: absolute; top: 0; bottom: 0; left: 0; width: 0; z-index: 650; border-left: 3px solid var(--gold); box-shadow: 0 0 6px rgba(0,0,0,.5); cursor: ew-resize; touch-action: none; }
+.tn-divider::before { content: ''; position: absolute; top: 0; bottom: 0; left: -14px; width: 26px; }
+.tn-handle { position: absolute; top: 50%; left: -19px; width: 34px; height: 34px; margin-top: -17px; border-radius: 50%; background: var(--gold); color: #1a1208;
+  display: flex; align-items: center; justify-content: center; gap: 4px; font-weight: 700; font-size: 18px; line-height: 1; box-shadow: 0 1px 5px rgba(0,0,0,.5); user-select: none; }
+.tn-divider.at-start .tn-handle { left: 2px; }
+.tn-divider.at-end .tn-handle { left: -38px; }
+.tn-caption a { color: inherit; }
 .leaflet-control-layers { font-family: 'Courier Prime', monospace; font-size: 12px; }
 @media (max-width: 600px) { .live-map { height: 260px; } }
 
