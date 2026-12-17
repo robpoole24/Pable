@@ -107,6 +107,30 @@ async function newsreelsFor(ctx, { max = 50, eraConflict = null, debug = null } 
   }));
 }
 
+// ── The film's year from a YouTube description (used by the import scripts) ──
+const FIRST = 1895, LAST = 1986;          // newsreel years (British Movietone News ran 1929–1979; a little room either side)
+// The film's year from a description. Full dates ("21/07/1935", "21.07.35", "21 July 1935") win over bare years;
+// any year from the YouTube era (when it was posted) is ignored.
+const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+function filmYear(text, postedYear) {
+  const t = String(text || '');
+  const ok = y => y >= FIRST && y <= LAST && y !== postedYear;
+  const full = [];
+  for (const m of t.matchAll(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})\b/g)) {
+    let y = +m[3]; if (m[3].length === 2) y += 1900;
+    if (+m[1] <= 31 && +m[2] <= 12 && ok(y)) full.push(y);
+  }
+  for (const m of t.matchAll(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\.?,?\\s+(\\d{4})\\b`, 'gi'))) if (ok(+m[1])) full.push(+m[1]);
+  for (const m of t.matchAll(new RegExp(`\\b(?:${MONTHS})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, 'gi'))) if (ok(+m[1])) full.push(+m[1]);
+  if (full.length) return { year: full[0], how: 'date' };
+  const bare = [...t.matchAll(/\b(1[89]\d\d)\b/g)].map(m => +m[1]).filter(ok);
+  if (!bare.length) return { year: null, how: 'none' };
+  const counts = {}; bare.forEach(y => counts[y] = (counts[y] || 0) + 1);
+  const best = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  return { year: +best[0], how: 'year' };
+}
+
+
 async function status() {
   const p = db(); if (!p) return { connected: false, note: 'Set DATABASE_URL on the Pable service (a reference to the Postgres service).' };
   await ensureSchema(p);
@@ -114,4 +138,4 @@ async function status() {
   return { connected: true, window: `${FROM()}–${TO()}`, channels: rows };
 }
 
-module.exports = { db, ensureSchema, newsreelsFor, status, yearFromTitle };
+module.exports = { db, ensureSchema, newsreelsFor, status, yearFromTitle, filmYear };
