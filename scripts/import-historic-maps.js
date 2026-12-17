@@ -100,7 +100,7 @@ function extract(f) {
     if (!id && /(^|\.)(map_?id|id)$/i.test(k) && /^[0-9a-f]{16}$/.test(s)) id = s;
     const last = k.split('.').filter(x => !/^\d+$/.test(x)).pop() || '';
     if (/^(year|yr|map_?year)$/i.test(last) && !/gcps|features/i.test(k) && !year) { const y = parseInt(String(v).match(/\b(1[0-9]{3}|20[0-2][0-9])\b/)?.[1], 10); if (y) year = y; }
-    if (/label|title/i.test(k) && s && !isUrl(s) && s.length > label.length && s.length < 400) label = s;
+    if (/label|title/i.test(k) && !/provider|homepage|seeAlso|rendering/i.test(k) && s && !isUrl(s) && s.length > label.length && s.length < 400) label = s;
     if (/provider|organi[sz]ation|institution|holder/i.test(k) && s && !/^(Agent|Organization)$/i.test(s)) provider = provider || s;
     if (isUrl(s) && /manifest/i.test(k + s) && !/allmaps\.org/.test(s)) manifest = manifest || s;
     if (isUrl(s) && /image|resource|source/i.test(k) && !/allmaps\.org/.test(s)) imageUrl = imageUrl || s;
