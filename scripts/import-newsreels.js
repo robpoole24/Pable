@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* Import a channel's video list (CSV of titles and URLs) into Pable's newsreel table.
 
+   node scripts/import-newsreels.js newsreels-clean.csv            (a "channel" column names each row's channel)
    node scripts/import-newsreels.js --channel "British Pathé" pathe.csv
    node scripts/import-newsreels.js --channel "AP Archive" ap1.csv ap2.csv
 
@@ -46,25 +47,29 @@ const idFrom = v => { const s = String(v || '').trim(); const m = /(?:v=|youtu\.
     const ti = head.findIndex(h => /^(video ?)?title$|^name$/.test(h));
     const ui = head.findIndex(h => /url|link|video ?id|^id$/.test(h));
     const ci = head.findIndex(h => /^channel/.test(h));
+    const yi = head.findIndex(h => /^year$/.test(h));
+    const di = head.findIndex(h => /^description$/.test(h));
     if (ti < 0 || ui < 0) { console.error(`${file}: need a title column and a URL/id column (found: ${head.join(', ')})`); continue; }
     let done = 0, skipped = 0;
     for (let i = 0; i < rows.length; i += 2000) {
-      const ids = [], chans = [], titles = [], yrs = [];
+      const ids = [], chans = [], titles = [], yrs = [], descs = [];
       for (const r of rows.slice(i, i + 2000)) {
         const id = idFrom(r[ui]), t = String(r[ti] || '').trim();
         if (!id || !t || ids.includes(id)) { skipped++; continue; }
-        ids.push(id); titles.push(t); chans.push((ci >= 0 && r[ci]?.trim()) || channel); yrs.push(yearFromTitle(t));
+        const given = yi >= 0 ? parseInt(r[yi], 10) : NaN;        // the list's own Year column, else the year in the title
+        ids.push(id); titles.push(t); chans.push((ci >= 0 && r[ci]?.trim()) || channel);
+        yrs.push(given >= 1880 && given <= 2030 ? given : yearFromTitle(t)); descs.push(di >= 0 ? String(r[di] || '').trim().slice(0, 2000) || null : null);
       }
       if (!ids.length) continue;
-      await p.query(`INSERT INTO newsreels (video_id, channel, title, yr)
-        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::int[])
-        ON CONFLICT (video_id) DO UPDATE SET channel = EXCLUDED.channel, title = EXCLUDED.title, yr = EXCLUDED.yr`, [ids, chans, titles, yrs]);
+      await p.query(`INSERT INTO newsreel_clips (video_id, channel, title, yr, description)
+        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::text[])
+        ON CONFLICT (video_id) DO UPDATE SET channel = EXCLUDED.channel, title = EXCLUDED.title, yr = EXCLUDED.yr, description = EXCLUDED.description`, [ids, chans, titles, yrs, descs]);
       done += ids.length;
       process.stdout.write(`\r${channel}: ${done.toLocaleString()} imported`);
     }
     console.log(`\r${channel}: ${done.toLocaleString()} imported, ${skipped} rows skipped (no id or title) — ${file}`);
   }
-  const { rows } = await p.query('SELECT channel, count(*)::int n, count(yr)::int dated FROM newsreels GROUP BY channel ORDER BY channel');
+  const { rows } = await p.query('SELECT channel, count(*)::int n, count(yr)::int dated FROM newsreel_clips GROUP BY channel ORDER BY channel');
   console.table(rows);
   await p.end();
 })().catch(e => { console.error(e.message); process.exit(1); });

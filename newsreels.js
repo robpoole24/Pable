@@ -27,13 +27,15 @@ function db() {
 const FROM = () => parseInt(process.env.NEWSREEL_FROM || '1930', 10);
 const TO = () => parseInt(process.env.NEWSREEL_TO || '1970', 10);
 
+// Titles and descriptions both count (Universal Newsreels lists every story of a reel in its description),
+// titles more. Undated rows only ever match by naming the event exactly.
 async function ensureSchema(p = db()) {
   if (!p) return false;
-  await p.query(`CREATE TABLE IF NOT EXISTS newsreels (
-      video_id TEXT PRIMARY KEY, channel TEXT NOT NULL, title TEXT NOT NULL, yr INT,
-      tsv TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', title)) STORED)`);
-  await p.query('CREATE INDEX IF NOT EXISTS newsreels_tsv ON newsreels USING GIN (tsv)');
-  await p.query('CREATE INDEX IF NOT EXISTS newsreels_yr ON newsreels (yr)');
+  await p.query(`CREATE TABLE IF NOT EXISTS newsreel_clips (
+      video_id TEXT PRIMARY KEY, channel TEXT NOT NULL, title TEXT NOT NULL, description TEXT, yr INT,
+      tsv TSVECTOR GENERATED ALWAYS AS (setweight(to_tsvector('english', title), 'A') || setweight(to_tsvector('english', coalesce(description, '')), 'B')) STORED)`);
+  await p.query('CREATE INDEX IF NOT EXISTS newsreel_clips_tsv ON newsreel_clips USING GIN (tsv)');
+  await p.query('CREATE INDEX IF NOT EXISTS newsreel_clips_yr ON newsreel_clips (yr)');
   return true;
 }
 
@@ -47,42 +49,68 @@ function yearFromTitle(t) {
   return null;
 }
 
+// British and American spellings, so "Pearl Harbor" also finds Pathé's "Pearl Harbour"
+const SPELLINGS = [[/harbor/gi, 'harbour'], [/harbour/gi, 'harbor'], [/defense/gi, 'defence'], [/defence/gi, 'defense'], [/center/gi, 'centre'], [/centre/gi, 'center'], [/honor/gi, 'honour'], [/honour/gi, 'honor']];
+const GENERIC = new Set(['mount', 'sea', 'river', 'lake', 'bay', 'island', 'islands', 'port', 'cape', 'fort', 'north', 'south', 'east', 'west', 'saint', 'new', 'great', 'little', 'upper', 'lower', 'horse', 'ridge', 'hill', 'valley', 'point', 'beach', 'city', 'royal']);
+const variants = n => [...new Set([n, ...SPELLINGS.filter(([re]) => { re.lastIndex = 0; return re.test(n); }).map(([re, to]) => n.replace(re, to))])];
+// "Attack on Pearl Harbor" → "Pearl Harbor"; "Battle of the Bulge" stays whole (the core alone, "the Bulge", is too vague)
+const core = n => { const m = /^(?:the\s+)?(?:attack|raid|bombing|invasion|landings?|siege|sinking|liberation|fall|capture|evacuation|launch)\s+(?:on|of|at)\s+(?:the\s+)?(.+)$/i.exec(n); return m && m[1].split(' ').length >= 2 ? m[1] : null; };
+
 // ctx: sources.contextFor(ev) (specificNames, specificWords, eventNames, peopleNames, broad, year)
 async function newsreelsFor(ctx, { max = 50, eraConflict = null, debug = null } = {}) {
   const y = +ctx.year;
   const p = db();
   if (!p || !(y >= FROM() && y <= TO())) return [];
-  const strong = [], weak = [];
-  for (const n of ctx.specificNames || []) strong.push(n);
-  if (!ctx.broad) for (const n of [...(ctx.eventNames || [])]) if (n && n.split(' ').length >= 2) strong.push(n);
-  for (const n of ctx.peopleNames || []) if (n && n.split(' ').length >= 2) strong.push(n);
-  for (const w of ctx.specificWords || []) if (!/(ian|ish|ese|ean|ic|an)$/.test(w)) weak.push(w);
-  if (!ctx.broad) for (const n of ctx.eventNames || []) if (n && n.split(' ').length === 1 && n.length >= 5) weak.push(n);
-  for (const pl of ctx.places || []) if (pl && pl.split(' ').length <= 2) weak.push(pl);
-  if (!strong.length && !weak.length) return [];
+  const names = [], people = [], places = [], rites = [];
+  // a full name must have all its words, in any order ("Queen Elizabeth II Coronation" for "Coronation of Elizabeth II");
+  // its short form ("Pearl Harbor") must appear as a phrase
+  const addName = n => { if (!n || n.split(' ').length < 2) return; for (const v of variants(n)) names.push('all:' + v); const c = core(n); if (c) names.push(...variants(c)); };
+  for (const n of ctx.specificNames || []) addName(n);
+  if (!ctx.broad) for (const n of ctx.eventNames || []) addName(n);
+  for (const n of ctx.peopleNames || []) if (n && n.split(' ').length >= 2) people.push(n);
+  const singles = [...(ctx.specificWords || []).filter(w => !/(ian|ish|ese|ean|ic|an)$/.test(w)),
+    ...(!ctx.broad ? (ctx.eventNames || []).filter(n => n && n.split(' ').length === 1 && n.length >= 5) : []),
+    ...(ctx.places || []).filter(pl => pl && pl.split(' ').length <= 2)];
+  // a single word only counts if it is rare across all the reels ("Guadalcanal", not "horse" or "mount")
+  for (const w of [...new Set(singles.map(x => String(x).toLowerCase()))].filter(w => !GENERIC.has(w))) {
+    try { const { rows } = await p.query("SELECT count(*)::int n FROM newsreel_clips WHERE tsv @@ phraseto_tsquery('english', $1)", [w]); if (rows[0].n > 0 && rows[0].n <= 400) places.push(w); } catch (_) {}
+  }
+  // a ceremony ("Coronation of Elizabeth II"): reels named just "Coronation Day" count when they're from that year
+  for (const n of [...(ctx.specificNames || []), ...(!ctx.broad ? ctx.eventNames || [] : [])]) {
+    const m = /^(coronation|funeral|wedding|investiture|inauguration|jubilee)\b/i.exec(String(n || '').trim());
+    if (m) rites.push(m[1].toLowerCase());
+  }
+  if (!names.length && !people.length && !places.length && !rites.length) return [];
   const params = [y];
-  const q = list => list.length ? list.map(t => { params.push(t); return `phraseto_tsquery('english', $${params.length})`; }).join(' || ') : null;
-  const sq = q([...new Set(strong)]), wq = q([...new Set(weak)]);
+  const q = list => { list = [...new Set(list)]; return list.length ? list.map(t => { const all = t.startsWith('all:'); params.push(all ? t.slice(4) : t); return `${all ? 'plainto_tsquery' : 'phraseto_tsquery'}('english', $${params.length})`; }).join(' || ') : null; };
+  const nq = q(names), pq = q(people), wq = q(places), rq = q(rites);
   const parts = [];
-  if (sq) parts.push(`(tsv @@ (${sq}) AND (yr IS NULL OR yr BETWEEN $1 - 1 AND $1 + 3))`);
-  if (wq) parts.push(`(tsv @@ (${wq}) AND yr BETWEEN $1 - 1 AND $1 + 2)`);
-  const sql = `SELECT video_id, channel, title, yr,
-      ts_rank(tsv, ${[sq, wq].filter(Boolean).join(' || ')}) AS r,
-      ${sq ? `(tsv @@ (${sq}))::int` : '0'} AS strong
-    FROM newsreels WHERE ${parts.join(' OR ')}
-    ORDER BY strong DESC, (yr IS NOT NULL AND abs(yr - $1) <= 1)::int DESC, r DESC LIMIT ${Math.min(120, max * 2)}`;
-  debug?.push({ strong, weak });
+  if (nq) parts.push(`(tsv @@ (${nq}) AND (yr IS NULL OR yr BETWEEN $1 - 1 AND $1 + 3))`);
+  if (pq) parts.push(`(tsv @@ (${pq}) AND yr BETWEEN $1 - 1 AND $1 + 2)`);
+  if (wq) parts.push(`(tsv @@ (${wq}) AND yr BETWEEN $1 - 1 AND $1 + 1)`);
+  if (rq) parts.push(`(tsv @@ (${rq}) AND yr BETWEEN $1 - 1 AND $1 + 1)`);
+  // 3 = names the event, 2 = names one of its people, 1 = its place and date
+  const tier = `CASE ${nq ? `WHEN tsv @@ (${nq}) THEN 3 ` : ''}${rq ? `WHEN tsv @@ (${rq}) AND yr BETWEEN $1 - 1 AND $1 + 1 THEN 3 ` : ''}${pq ? `WHEN tsv @@ (${pq}) THEN 2 ` : ''}ELSE 1 END`;
+  const sql = `SELECT video_id, channel, title, yr, ${tier} AS tier, ts_rank(tsv, ${[nq, rq, pq, wq].filter(Boolean).join(' || ')}) AS r
+    FROM newsreel_clips WHERE ${parts.join(' OR ')}
+    ORDER BY tier DESC, (yr IS NOT NULL AND abs(yr - $1) <= 1)::int DESC, r DESC LIMIT 400`;
+  debug?.push({ names: [...new Set(names)], people: [...new Set(people)], places, rites });
   const { rows } = await p.query(sql, params);
-  return rows.filter(r => !(eraConflict && eraConflict(r.title, y))).slice(0, max).map(r => ({
+  // Pathé often uploads one reel many times under the same name: keep one of each title
+  const sameTitle = t => String(t || '').toLowerCase().replace(/\(\d{4}(-\d{4})?\)|\|\s*british path[eé]|selected originals\s*-\s*|\s*-\s*colour|\s*-\s*no sound|aka\b.*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const seen = new Set();
+  return rows.filter(r => !(eraConflict && eraConflict(r.title, y)))
+    .filter(r => { const k = sameTitle(r.title); if (!k || seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, max).map(r => ({
     id: r.video_id, title: r.title, channel: r.channel, year: r.yr,
-    thumb: `https://i.ytimg.com/vi/${r.video_id}/mqdefault.jpg`, why: r.strong ? 'names the event' : 'place and date'
+    thumb: `https://i.ytimg.com/vi/${r.video_id}/mqdefault.jpg`, why: ['', 'place and date', 'names its people', 'names the event'][r.tier]
   }));
 }
 
 async function status() {
   const p = db(); if (!p) return { connected: false, note: 'Set DATABASE_URL on the Pable service (a reference to the Postgres service).' };
   await ensureSchema(p);
-  const { rows } = await p.query('SELECT channel, count(*)::int AS videos, count(yr)::int AS dated, min(yr) AS first, max(yr) AS last FROM newsreels GROUP BY channel ORDER BY channel');
+  const { rows } = await p.query('SELECT channel, count(*)::int AS videos, count(yr)::int AS dated, min(yr) AS first, max(yr) AS last FROM newsreel_clips GROUP BY channel ORDER BY channel');
   return { connected: true, window: `${FROM()}–${TO()}`, channels: rows };
 }
 
