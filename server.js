@@ -440,7 +440,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
   try {
     const curatedCoins = (curated.coins||[]).map(c => ({ ...c, source: c.source || 'Curated' }));
     const found = curatedCoins.length >= 4 ? [] : await sources.coinsFor(ctx);
-    goodies.coins = [...curatedCoins, ...found.filter(c => !curatedCoins.some(x => x.url === c.url))].slice(0,10);
+    goodies.coins = [...curatedCoins, ...found.filter(c => !curatedCoins.some(x => x.url === c.url))].slice(0,16);   // coins and paper money
   } catch (e) { sources.note('coins', e.message); }
 
   // ── Primary sources (Gutenberg) ────────────────────────────────────
@@ -1140,6 +1140,9 @@ app.get('/api/newsreels/test', requireAdmin, async (req, res) => {
     res.json({ count: reels.length, looked_for: debug, reels: reels.map(r => `${r.year ?? '?'} · ${r.title} — ${r.channel} [${r.why}]`) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// Admin: the saved video library (data/video-library.json) and the hand-picked lists
+app.get('/api/videolibrary/status', requireAdmin, (req, res) => res.json(require('./videolibrary').stats()));
 
 // Admin: Then vs. Now maps — how many are imported, and which a spot and year would get
 app.get('/api/historicmaps/status', requireAdmin, async (req, res) => res.json(await historicmaps.status()));

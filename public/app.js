@@ -497,8 +497,9 @@ async function loadAllGoodies(ev) {
 
   // 3. Coins (cached)
   if (g.coins?.length) {
-    const html = `<p class="goodie-context">Coins made around the time and place of this event.</p>${pictureGrid(g.coins)}`;
-    fillSlot('g-coins','🪙','Coins of the Era',html, sourceList(g.coins));
+    const paper = g.coins.some(c => c.kind === 'note');
+    const html = `<p class="goodie-context">${paper ? 'Coins and paper money' : 'Money'} from the time and place of this event.</p>${pictureGrid(g.coins)}`;
+    fillSlot('g-coins','💰','Money of the Era',html, sourceList(g.coins));
   }
 
   // 4. YouTube videos are shown in the right-hand video rail (renderVideoRail), not here.
@@ -1395,7 +1396,7 @@ async function loadCoins(grid, keyword, people=[], isRoman=false, curatedCoins=[
             <img src="${c.url}" alt="${c.caption}" loading="lazy" onerror="this.closest('.image-item').style.display='none'"/>
             <div class="image-caption">${c.caption}<span class="img-source">${c.source||''}</span></div>
           </div>`).join('')}</div>`;
-      fillSlot('g-coins','🪙','Coins of the Era',html,'Curated · Wikimedia Commons');
+      fillSlot('g-coins','💰','Money of the Era',html,'Curated · Wikimedia Commons');
       return;
     }
   }
@@ -1478,7 +1479,7 @@ async function loadCoins(grid, keyword, people=[], isRoman=false, curatedCoins=[
         <img src="${c.url}" alt="${c.caption}" loading="lazy" onerror="this.closest('.image-item').style.display='none'"/>
         <div class="image-caption">${c.caption}<span class="img-source">${c.source||''}</span></div>
       </div>`).join('')}</div>`;
-  fillSlot('g-coins','🪙','Coins of the Era',html,'Numista · Wikimedia Numismatic · OCRE (Roman Coins)');
+  fillSlot('g-coins','💰','Money of the Era',html,'Numista · Wikimedia Numismatic · OCRE (Roman Coins)');
 }
 
 // ─── GOODIE 4: YOUTUBE DOCS ───────────────────────────────────────────

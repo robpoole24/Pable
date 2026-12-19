@@ -1220,3 +1220,6 @@ body.modal-open { overflow: hidden; }
 .word-first{font-size:.75rem;margin-left:8px;padding:1px 8px;border:1px solid var(--gold);border-radius:999px;color:var(--ink-light)}
 .word-say{background:transparent;border:0;cursor:pointer;font-size:1rem;margin-left:4px}
 .word-note{font-size:.9rem;font-style:italic;color:var(--ink-light);margin-top:2px}
+
+/* Money of the Era: show each coin and banknote whole (engraved notes are art), not cropped to a strip */
+#g-coins .image-item img { height: 180px; object-fit: contain; background: #efe4cc; padding: 6px; box-sizing: border-box; }

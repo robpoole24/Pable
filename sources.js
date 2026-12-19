@@ -20,6 +20,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 const films = require('./films');
+const videolibrary = require('./videolibrary');
 const fetch = require('node-fetch');
 
 const UA = 'PableHistoryApp/5.0 (educational; robpoole24@gmail.com)';
@@ -395,8 +396,9 @@ let _catalogRun = null;
 async function loadCatalogs() {
   if (_catalogs) return _catalogs;
   const out = [];
-  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, kind: c.kind, era: c.era, label: c.label, only: c.only }); }
-  _catalogs = out;
+  for (const c of channelList()) { const cat = await rget(`pable:yt:cat:${c.handle.toLowerCase()}`); if (cat) out.push({ ...cat, videos: [...(cat.videos || [])], kind: c.kind, era: c.era, label: c.label, only: c.only }); }
+  // the saved video library (Rob's lists of known videos) goes in too, so those videos are always found
+  _catalogs = videolibrary.mergeInto(out);
   return out;
 }
 
@@ -598,7 +600,20 @@ async function catalogMatches(ctx) {
   const top = (a, n) => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs)).map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
   // a dated playlist can match dozens: keep the cooking slider varied (at most 4 from any one channel)
   const varied = (list, n) => { const per = {}; return list.filter(v => (per[v.channel] = (per[v.channel] || 0) + 1) <= 12).slice(0, n); };
-  return { direct: top(direct, 50), period: varied(top(period, 80), 40), fun: top(fun, 40) };
+  // equally good matches take turns by channel (Weird History, Reel History, History Buffs …), 15 at most from one channel
+  const mixed = (list, n, cap = 15) => {
+    const out = [], per = {};
+    for (let i = 0; i < list.length;) {
+      let j = i; while (j < list.length && list[j].s === list[i].s) j++;
+      const groups = {}; for (const x of list.slice(i, j)) (groups[x.v.channel] = groups[x.v.channel] || []).push(x);
+      const queues = Object.values(groups);
+      for (let k = 0; queues.some(q => k < q.length); k++) for (const q of queues) if (q[k] && (per[q[k].v.channel] = (per[q[k].v.channel] || 0) + 1) <= cap) out.push(q[k]);
+      i = j;
+    }
+    return out.map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
+  };
+  const sorted = a => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs));
+  return { direct: mixed(sorted(direct), 50, 25), period: varied(top(period, 80), 40), fun: mixed(sorted(fun), 40) };
 }
 
 // Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
@@ -642,9 +657,13 @@ const decode = (s) => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, 
 // Videos for one event → { videos, periodVideos, pending }
 async function youtubeFor(ctx, { fresh = false } = {}) {
   const run = async () => {
-    const { direct, period, fun } = await catalogMatches(ctx);
-    const videos = [...direct];
-    const funVideos = [...fun];
+    const { direct, period: matchedPeriod, fun } = await catalogMatches(ctx);
+    // hand-picked videos for the event's war or era (curated-videos.js) lead each slider
+    const picked = videolibrary.curatedFor(ctx);
+    const lead = (first, rest) => [...first, ...rest.filter(v => !first.some(x => x.id === v.id))];
+    const videos = lead(picked.videos, direct);
+    const funVideos = lead(picked.fun, fun);
+    const period = lead(picked.cooking, matchedPeriod);
     let pending = false;
     const add = (items) => {
       for (const v of items) {
@@ -710,7 +729,7 @@ async function commonsYearCoins(ctx) {
       const ii = pg.imageinfo?.[0];
       if (!ii?.thumburl || /\.(svg|pdf|tiff?)$/i.test(ii.url || '')) continue;
       const t = String(pg.title || '').replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' ');
-      if (NOT_COIN.test(t) || /\b(banknote|note|stamp|medal|token)\b/i.test(t)) continue;
+      if (NOT_COIN.test(t) || /\b(stamp|medal)\b/i.test(t)) continue;
       const here = own || wanted.some(w => norm(t).includes(w) || (DEMONYMS[w] || []).some(d => norm(t).includes(d)));
       out.push({ url: ii.thumburl, caption: t.slice(0, 110), source: 'Wikimedia Commons', link: ii.descriptionurl || null, kind: 'coin', here });
     }
@@ -725,6 +744,64 @@ async function commonsYearCoins(ctx) {
   // the event's own country first; coins from elsewhere only if there are none from there
   const own = uniqOut.filter(c => c.here);
   return (own.length ? own : uniqOut).slice(0, 10).map(({ here, ...c }) => c);
+}
+
+// ── American Numismatic Society (MANTIS, numismatics.org): 600,000+ objects, searchable by year and department,
+//    photos public domain. A Numishare site: an Atom search, then each record's NUDS/XML for its photo. ──────────
+const ANS_SEARCH = 'https://numismatics.org/search/apis/search';
+// the society files coins by department, not country: these countries have a department of their own
+const ANS_DEPT = { 'united states': 'North American', 'united states of america': 'North American', 'confederate states of america': 'North American', canada: 'North American',
+  mexico: 'Latin American', brazil: 'Latin American', peru: 'Latin American', argentina: 'Latin American', chile: 'Latin American', colombia: 'Latin American',
+  cuba: 'Latin American', venezuela: 'Latin American', bolivia: 'Latin American', guatemala: 'Latin American', haiti: 'Latin American',
+  china: 'East Asian', japan: 'East Asian', korea: 'East Asian', vietnam: 'East Asian', india: 'South Asian', 'sri lanka': 'South Asian', pakistan: 'South Asian' };
+async function getText(url) {
+  const r = await fetch(url, { timeout: 20000, headers: { 'User-Agent': UA, Accept: 'application/xml, application/atom+xml, text/xml' } });
+  if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+  return r.text();
+}
+const xmlDecode = t => String(t || '').replace(/&#34;|&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+async function ansCoins(ctx) {
+  const y = ctx.year; if (!(y >= 1500)) return [];
+  const where = uniq([...(ctx.countries || []), ...(ctx.places || [])]).filter(p => p && p.split(' ').length <= 4).slice(0, 2);
+  if (!where.length) return [];
+  const coins = [], notes = [], seen = new Set();
+  for (const place of where) {
+    const pn = norm(place), dept = ANS_DEPT[pn];
+    const named = [pn, ...(DEMONYMS[pn] || []), ...(pn === 'united states of america' ? ['united states'] : [])];
+    // coins first (paper left out, so the 100-a-page results aren't all notes), then everything — notes included
+    for (const [span, noPaper] of [[0, true], [0, false], [3, true]]) {
+      if (coins.length >= 8 && !noPaper && notes.length >= 8) continue;
+      if (coins.length >= 8 && noPaper) continue;
+      const q = [span ? `year_num:[${y - span} TO ${y + span}]` : `year_num:${y}`, 'imagesavailable:true', dept ? `department_facet:"${dept}"` : `"${place}"`].join(' AND ') + (noPaper ? ' AND NOT paper' : '');
+      let xml = '';
+      try { xml = await getText(`${ANS_SEARCH}?q=${enc(q)}&format=atom`); } catch (e) { if (noPaper) continue; throw e; }
+      for (const m of xml.matchAll(/<entry>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<id>([^<]+)<\/id>[\s\S]*?<\/entry>/g)) {
+        const title = xmlDecode(m[1]).trim(), id = m[2].trim();
+        const type = title.replace(/\.\s*[\d.]+$/, '').replace(/,\s*\d{4}[,.]\d{1,2}[,.]\d{1,2}$|,\s*\d{4}-\d{2}-\d{2}$/, '').trim();   // one of each kind, not 12 copies
+        if (seen.has(type.toLowerCase())) continue;
+        if (!named.some(w => norm(title).includes(w))) continue;                    // the event's own country
+        if (NOT_COIN.test(title) || /counterfeit|\bdie\b|medal|uncertain object/i.test(title)) continue;
+        seen.add(type.toLowerCase());
+        (/^paper\b/i.test(title) ? notes : coins).push({ id, title: type });
+      }
+    }
+  }
+  // money of the era: coins, then the paper money of the time (the Civil War's notes, fractional currency and scrip, say)
+  // a spread of what people carried: gold, silver and copper (or tokens) in turn
+  const metal = t => /^gold\b/i.test(t) ? 0 : /^silver\b/i.test(t) ? 1 : 2;
+  const byMetal = [0, 1, 2].map(k => coins.filter(c => metal(c.title) === k));
+  coins.length = 0;
+  for (let i = 0; byMetal.some(g => i < g.length); i++) for (const g of byMetal) if (g[i]) coins.push(g[i]);
+  const picks = [...coins.slice(0, 8), ...notes.slice(0, Math.max(6, 14 - Math.min(coins.length, 8)))].slice(0, 16);
+  const recs = await pool(picks, 4, async p => {
+    const x = await getText(`https://numismatics.org/collection/${encodeURIComponent(p.id)}.xml`);
+    const obv = /<mets:fileGrp USE="obverse">[\s\S]*?<mets:file USE="reference"[^>]*>\s*<mets:FLocat[^>]*xlink:href="([^"]+)"/.exec(x)
+      || /<mets:file USE="reference"[^>]*>\s*<mets:FLocat[^>]*xlink:href="([^"]+)"/.exec(x);
+    const paper = /^paper\b/i.test(p.title);
+    return obv ? { url: obv[1].replace(/^http:/, 'https:'), caption: (paper ? p.title.replace(/^paper\s+/i, '') + ' · paper money' : p.title).slice(0, 120), source: 'American Numismatic Society',
+      link: `https://numismatics.org/collection/${p.id}`, kind: /^paper\b/i.test(p.title) ? 'note' : 'coin' } : null;
+  });
+  return recs.filter(Boolean);
 }
 
 async function metSearch(params) {
@@ -983,6 +1060,9 @@ async function coinsFor(ctx, opts = {}) {
 
     // (Smithsonian NMAH coins skipped: its open API publishes no image links for coin records.)
 
+    // 1. The American Numismatic Society's own collection: coins (and paper money) of the event's year and country
+    stage = 'ans'; if (coins.length < 16) { try { push(await ansCoins(ctx)); } catch (e) { note('ans coins', e.message); } }
+
     // 2. The Met — coins made within ~30 years, from the right place when known
     if (coins.length < 20) {
       try {
@@ -1136,4 +1216,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { catalogMatches, commonsYearCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
