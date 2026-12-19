@@ -14,6 +14,7 @@
 'use strict';
 const W1 = 'world war i\\b|world war one|first world war|great war|\\bwwi\\b|\\bww1\\b';
 const W2 = 'world war ii|world war two|second world war|\\bwwii\\b|\\bww2\\b';
+const AC = 'american civil war|\\bcivil war\\b|war between the states';
 const FILMS = [
   // Ancient world
   ['300', -481, -479, 'thermopylae|leonidas|xerxes|spartan|persian war'],
@@ -73,13 +74,21 @@ const FILMS = [
   ['The Revenant', 1823, 1823, 'hugh glass'],
   ['The Alamo', 1836, 1836, 'battle of the alamo|alamo|davy crockett|jim bowie|santa anna'],
   // 19th century
-  ['Glory', 1862, 1863, '54th massachusetts|fort wagner|robert gould shaw'],
-  ['Gettysburg', 1863, 1863, 'battle of gettysburg|gettysburg|pickett'],
-  ['Gods and Generals', 1861, 1863, 'stonewall jackson|fredericksburg|chancellorsville|first bull run|manassas'],
+  ['Glory', 1862, 1863, `54th massachusetts|fort wagner|robert gould shaw|${AC}`],
+  ['Gettysburg', 1863, 1863, `battle of gettysburg|gettysburg|pickett|${AC}`],
+  ['Gods and Generals', 1861, 1863, `stonewall jackson|fredericksburg|chancellorsville|first bull run|manassas|${AC}`],
   ['Lincoln', 1865, 1865, 'thirteenth amendment|13th amendment|abraham lincoln'],
+  ['Shenandoah', 1863, 1865, `shenandoah valley|${AC}`],
+  ['Andersonville', 1864, 1865, `andersonville|camp sumter|henry wirz|${AC}`],
+  ['Ride with the Devil', 1861, 1865, `quantrill|lawrence massacre|bushwhacker|${AC}`],
+  ['Cold Mountain', 1864, 1865, `battle of the crater|siege of petersburg|${AC}`],
+  ['Gone with the Wind', 1861, 1865, `atlanta campaign|fall of atlanta|siege of atlanta|${AC}`],
+  ['The Conspirator', 1865, 1865, 'assassination of abraham lincoln|mary surratt|john wilkes booth'],
+  ['Manhunt', 1865, 1865, 'assassination of abraham lincoln|john wilkes booth|edwin stanton'],
+  ['The Hunley', 1864, 1864, 'h\\. ?l\\. hunley|\\bhunley\\b|housatonic'],
   ['12 Years a Slave', 1841, 1853, 'solomon northup'],
   ['Harriet', 1849, 1863, 'harriet tubman|underground railroad|combahee'],
-  ['Free State of Jones', 1862, 1876, 'newton knight'],
+  ['Free State of Jones', 1862, 1876, `newton knight|jones county|${AC}`],
   ['Zulu', 1879, 1879, 'rorke.?s drift|anglo-zulu war'],
   ['Zulu Dawn', 1879, 1879, 'isandlwana|anglo-zulu war'],
   ['The Charge of the Light Brigade', 1854, 1854, 'light brigade|balaclava|crimean war'],
@@ -178,7 +187,7 @@ const FILMS = [
   ['Seabiscuit', 1937, 1938, 'seabiscuit'],
 ].map(([title, from, to, about]) => {
   // the part of the pattern that names a particular event, without the whole-war names
-  const own = about.split(W1).join('').split(W2).join('').split('|').filter(Boolean).join('|');
+  const own = about.split(W1).join('').split(W2).join('').split(AC).join('').split('|').filter(Boolean).join('|');
   return { title, from, to, re: new RegExp(`\\b(?:${about})`, 'i'), own: own ? new RegExp(`\\b(?:${own})`, 'i') : null };
 });
 

@@ -84,7 +84,7 @@
     // the drop cap always starts a new sentence at the start of a paragraph
     const rest = [firstRest, ...paras.slice(1, 5)].map(p => p.trim()).filter(p => p.length > 40 && /^[“"'‘(]?[A-Z0-9]/.test(p));
     const hl = splitHeadline(title);
-    const img = (ev.pages?.[0]?.originalimage?.source || ev.pages?.[0]?.thumbnail?.source || '').replace(/\/(\d+)px-/, (m, w) => `/${Math.max(+w, 640)}px-`);
+    const img = (window.wmFix || (u => u))(ev.pages?.[0]?.thumbnail?.source || ev.pages?.[0]?.originalimage?.source || '', 500);
     const people = (ev.peopleSummaries || []).filter(p => p && p.name && p.extract).slice(0, 3);
     const alsoList = (others || []).filter(o => o && o.year && o.text && !(String(o.year) === String(ev.year) && String(o.text) === String(ev.text))).slice(0, 4);
     const real = (g && g.newspapers && g.newspapers.length) ? g.newspapers.length : 0;
@@ -99,8 +99,7 @@
       <h4 class="fp-headline${hl.text.length > 80 ? ' fp-long' : ''}">${esc(hl.text)}</h4>
       <p class="fp-deck">${esc(lede)}</p>
       <div class="fp-body">
-        ${img ? `<figure class="fp-figure"><img src="${esc(toHttps(img))}" alt="${esc(title)}" loading="lazy" onerror="this.closest('figure').remove()"/><figcaption>${esc(headline(title))}. Image: Wikimedia Commons</figcaption></figure>` : ''}
-        <div class="fp-cols">${rest.map((p, i) => `<p${i === 0 ? ' class="fp-dropcap"' : ''}>${esc(p)}</p>`).join('')}</div>
+        <div class="fp-cols">${img ? `<figure class="fp-figure"><img src="${esc(toHttps(img))}" alt="${esc(title)}" loading="lazy" onerror="this.closest('figure').remove()"/><figcaption>${esc(headline(title))}. Image: Wikimedia Commons</figcaption></figure>` : ''}${rest.map((p, i) => `<p${i === 0 ? ' class="fp-dropcap"' : ''}>${esc(p)}</p>`).join('')}</div>
       </div>
       <div class="fp-boxes">
         ${people.length ? `<section class="fp-box"><h5>Persons of note</h5>${people.map(p => `<p><strong>${esc(p.name)}.</strong> ${esc(firstSentences(p.extract, 1, 150))}</p>`).join('')}</section>` : ''}

@@ -250,7 +250,7 @@ function openEvent(ev, pushHistory = true) {
 
   try { ReadTools.stop(); } catch (_) {}
   closeVideoModal();
-  const heroSrc = (ev.pages?.[0]?.originalimage?.source || ev.pages?.[0]?.thumbnail?.source || '').replace(/\/(\d+)px-/, (m, w) => `/${Math.max(+w, 640)}px-`);
+  const heroSrc = wmFix(ev.pages?.[0]?.thumbnail?.source || ev.pages?.[0]?.originalimage?.source || '', 960);
   const figure = heroSrc ? `
         <figure class="event-figure">
           <img src="${escH(toHttps(heroSrc))}" alt="${escH(title)}" loading="lazy" onerror="this.closest('figure').remove()"/>
@@ -459,7 +459,7 @@ async function loadAllGoodies(ev) {
     const html = `<p class="alive-lede">Famous people alive on this very day in ${escH(year)}:</p>
       <div class="alive-grid">${g.contemporaries.map(p => `
         <a class="alive-card" href="${escH(p.url)}" target="_blank" rel="noopener">
-          ${p.img ? `<img src="${escH(toHttps(p.img))}" alt="" loading="lazy" onerror="this.remove()"/>` : '<span class="alive-noimg" aria-hidden="true">👤</span>'}
+          ${p.img ? `<img src="${escH(wmFix(toHttps(p.img), 250))}" alt="" loading="lazy" onerror="this.outerHTML='<span class=&quot;alive-noimg&quot; aria-hidden=&quot;true&quot;>👤</span>'"/>` : '<span class="alive-noimg" aria-hidden="true">👤</span>'}
           <span class="alive-name">${escH(p.name)}</span>
           <span class="alive-years">${escH(p.born)}–${escH(p.died)} · age ${escH(p.age)}</span>
           <span class="alive-desc">${escH(p.desc || '')}</span>
@@ -957,7 +957,25 @@ function closeVideoModal() {
 
 // ─── HELPERS ──────────────────────────────────────────────────────────
 // Wikipedia thumbnails come small; ask for a sharper size
-function bigThumb(url, w = 240) { return url ? String(url).replace(/\/(\d+)px-/, (m, n) => `/${Math.max(+n, w)}px-`) : url; }
+// Wikimedia only serves pictures at standard widths now; any other width mostly fails ("429 Use thumbnail steps").
+// So every Wikimedia picture is asked for at the next standard width up.
+const WM_STEPS = [20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840];
+const wmStep = w => WM_STEPS.find(x => x >= w) || 3840;
+function wmFix(url, min = 0) {
+  if (!url) return url;
+  let u = String(url);
+  if (/upload\.wikimedia\.org\/.+\/thumb\//.test(u)) u = u.replace(/\/(\d+)px-([^/]+)$/, (m, n, rest) => `/${wmStep(Math.max(+n, min))}px-${rest}`);
+  if (/(commons|\w+)\.wikimedia\.org\/wiki\/Special:FilePath\/|wikipedia\.org\/wiki\/Special:FilePath\//.test(u)) u = u.replace(/([?&]width=)(\d+)/, (m, k, n) => k + wmStep(Math.max(+n, min)));
+  return u;
+}
+function bigThumb(url, w = 250) { return wmFix(url, w); }
+// Safety net: fix any Wikimedia picture added to the page anywhere (coins, art, music, people) before it loads
+(function watchWikimediaImages() {
+  const fix = img => { const s = img.getAttribute('src'); if (s && /wikimedia\.org|wikipedia\.org/.test(s)) { const f = wmFix(s); if (f !== s) img.setAttribute('src', f); } };
+  const scan = n => { if (n.nodeType !== 1) return; if (n.tagName === 'IMG') fix(n); else n.querySelectorAll?.('img').forEach(fix); };
+  const start = () => { scan(document.body); new MutationObserver(ms => ms.forEach(m => m.type === 'attributes' ? fix(m.target) : m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] }); };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();
 function escH(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
@@ -1086,7 +1104,7 @@ async function loadPeopleDossiers(grid, people, year, curatedPeople=[]) {
       const html = valid.map(p => `
         <div class="person-card">
           ${p.thumbnail
-            ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.style.display='none'"/>`
+            ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;person-portrait-placeholder&quot;>👤</div>'"/>`
             : '<div class="person-portrait-placeholder">👤</div>'}
           <div class="person-info">
             <div class="person-name">${p.name}</div>
@@ -1112,7 +1130,7 @@ async function loadPeopleDossiers(grid, people, year, curatedPeople=[]) {
   const html = humanPeople.map(p => `
     <div class="person-card">
       ${p.thumbnail
-        ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.style.display='none'"/>`
+        ? `<img class="person-portrait" src="${escH(toHttps(bigThumb(p.thumbnail)))}" alt="${escH(p.name)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;person-portrait-placeholder&quot;>👤</div>'"/>`
         : '<div class="person-portrait-placeholder">👤</div>'}
       <div class="person-info">
         <div class="person-name">${p.name}</div>
@@ -1183,7 +1201,7 @@ async function loadImages(grid, keyword, year, isSpace, people=[]) {
 async function fetchWikimediaImages(keyword) {
   try {
     const q = encodeURIComponent(keyword);
-    const data = await fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=400&format=json&origin=*&gsrlimit=8`).then(r=>r.json());
+    const data = await fetch(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=500&format=json&origin=*&gsrlimit=8`).then(r=>r.json());
     return Object.values(data.query?.pages||{})
       .filter(p=>{
         const url = p.imageinfo?.[0]?.url || '';

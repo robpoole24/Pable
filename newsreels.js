@@ -8,7 +8,7 @@
    has ~650,000 videos), so their full title lists are imported once into
    Postgres (scripts/import-newsreels.js) with a full-text index. The nightly
    build asks the database for each event between NEWSREEL_FROM and
-   NEWSREEL_TO (default 1930–1970): reels must name the event's own place,
+   NEWSREEL_TO (default 1910–1985): reels must name the event's own place,
    battle or people, and be dated to the event (or undated but naming it
    exactly). Ordered by relevance, up to 50.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -24,8 +24,10 @@ function db() {
   pool.on('error', e => console.error('[newsreels] db:', e.message));
   return pool;
 }
-const FROM = () => parseInt(process.env.NEWSREEL_FROM || '1930', 10);
-const TO = () => parseInt(process.env.NEWSREEL_TO || '1970', 10);
+// Pathé's reels start in the 1910s and Movietone ran to 1979, so events from 1910 to 1985 can have a Newsreels row.
+// (A reel still has to be dated to the event — see the year rules in newsreelsFor — so the window only says when to look.)
+const FROM = () => parseInt(process.env.NEWSREEL_FROM || '1910', 10);
+const TO = () => parseInt(process.env.NEWSREEL_TO || '1985', 10);
 
 // Titles and descriptions both count (Universal Newsreels lists every story of a reel in its description),
 // titles more. Undated rows only ever match by naming the event exactly.

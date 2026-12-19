@@ -72,17 +72,17 @@ const CURATED = [
     ],
     coins: [
       {
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Roger_II_tari_gold_coin_Palermo_with_Arabic_inscriptions.jpg/320px-Roger_II_tari_gold_coin_Palermo_with_Arabic_inscriptions.jpg',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e3/Roger_II_tari_gold_coin_Palermo_with_Arabic_inscriptions.jpg/330px-Roger_II_tari_gold_coin_Palermo_with_Arabic_inscriptions.jpg',
         caption: 'Gold Tari of Roger II of Sicily, minted Palermo, 1130–1154. Arabic inscription: "King Roger the Magnificent, powerful through Allah." Reverse: Greek "IC XC NI KA" (Jesus Christ Conquers).',
         source: 'Wikimedia Commons'
       },
       {
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7f/Normanni%2C_emissioni_in_argento_o_bronzo%2C_118_ducale_di_ruggero_II%2C_zecca_di_palermo%2C_con_pantocrator%2C_1140-1154.jpg/320px-Normanni%2C_emissioni_in_argento_o_bronzo%2C_118_ducale_di_ruggero_II%2C_zecca_di_palermo%2C_con_pantocrator%2C_1140-1154.jpg',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7f/Normanni%2C_emissioni_in_argento_o_bronzo%2C_118_ducale_di_ruggero_II%2C_zecca_di_palermo%2C_con_pantocrator%2C_1140-1154.jpg/330px-Normanni%2C_emissioni_in_argento_o_bronzo%2C_118_ducale_di_ruggero_II%2C_zecca_di_palermo%2C_con_pantocrator%2C_1140-1154.jpg',
         caption: 'Silver Ducalis of Roger II — Byzantine-style cup-shaped coin, Palermo mint, 1140–1154. Obverse: Christ Pantocrator. The ducalis was the first coin of its type in western Europe.',
         source: 'Wikimedia Commons'
       },
       {
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Palermo%2C_ducalis_di_ruggiero_II_d%27altavilla%2C_1130-1154.JPG/320px-Palermo%2C_ducalis_di_ruggiero_II_d%27altavilla%2C_1130-1154.JPG',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Palermo%2C_ducalis_di_ruggiero_II_d%27altavilla%2C_1130-1154.JPG/330px-Palermo%2C_ducalis_di_ruggiero_II_d%27altavilla%2C_1130-1154.JPG',
         caption: 'Ducalis of Roger II d\'Altavilla, Palermo, 1130–1154. The reverse shows Roger II and his son standing — an assertion of dynastic legitimacy.',
         source: 'Wikimedia Commons'
       }
@@ -158,12 +158,12 @@ const CURATED = [
     ],
     coins: [
       {
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8b/Coin_of_Constantine_I.jpg/320px-Coin_of_Constantine_I.jpg',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8b/Coin_of_Constantine_I.jpg/330px-Coin_of_Constantine_I.jpg',
         caption: 'Gold solidus of Constantine I, c. 313 CE — minted shortly before the Arch was completed. Obverse: Constantine helmeted. Reverse: Sol Invictus.',
         source: 'Wikimedia Commons'
       },
       {
-        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Constantine_I_Solidus_Trier_313_obverse.jpg/320px-Constantine_I_Solidus_Trier_313_obverse.jpg',
+        url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Constantine_I_Solidus_Trier_313_obverse.jpg/330px-Constantine_I_Solidus_Trier_313_obverse.jpg',
         caption: 'Solidus of Constantine I, Trier mint, 313 CE — the year of the Edict of Milan granting religious tolerance.',
         source: 'Wikimedia Commons'
       }

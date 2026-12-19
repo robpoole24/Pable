@@ -208,7 +208,7 @@ async function composersFor(y, region) {
       const died = r.d ? parseInt(r.d.value, 10) : null;
       if (died != null && died < band - 5) continue;
       const cur = byId.get(id) || { id, name: r.cLabel?.value, born: parseInt(r.b.value, 10), died,
-        portrait: r.img ? r.img.value.replace(/^http:/, 'https:') + '?width=200' : null, url: r.article?.value, countries: [], links: parseInt(r.links?.value || '0', 10) };
+        portrait: r.img ? r.img.value.replace(/^http:/, 'https:') + '?width=250' : null, url: r.article?.value, countries: [], links: parseInt(r.links?.value || '0', 10) };
       if (r.countryLabel?.value && !cur.countries.includes(r.countryLabel.value)) cur.countries.push(r.countryLabel.value);
       byId.set(id, cur);
     }

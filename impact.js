@@ -101,8 +101,14 @@ const blend = (views, langs) => 12 * Math.log10((views || 0) + 1) + 0.4 * Math.m
 const EVENT_LIKE = /\b(wars?|battles?|sieges?|treaty|treaties|massacre|shootings?|disasters?|tragedy|incident|expeditions?|eclipse|elections?|revolutions?|invasions?|crisis|earthquakes?|floods?|uprising|rebellion|coup|attacks?|bombings?|crash|famine|plague|conference|accord|declaration|crusade|campaign|flight|launch|mission|programs?|programme|conflicts?|movement|dam|explosion|fire|strike|trial|assassination|abdication|coronation|armistice|ceasefire|annexation|independence)\b/i;
 const PLACE_OR_ORG = /\b(country|sovereign state|u\.?s\.? state|state of the united states|province|capital|city in|city and|island|multinational|company|corporation|airline|agency|academy|institute|university|organi[sz]ation|newspaper|region|territory|county|state in)\b/i;
 const STRUCTURE = /\b(viaduct|bridge|tunnel|subway|metro|railway|railroad|canal|battleship|cruiser|ship|liner|airship|locomotive|skyscraper|tower|cathedral|airport|station)\b/i;
-function kindFactor(page) {
+// A whole war as the main article ("World War I: a smaller battle…" with no article of its own) is the backdrop:
+// its readership is the whole war's, so it would put every one of its days at the top. Unless the event is the war
+// beginning or ending, it counts a little below a place.
+const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade))$/i;
+const WAR_ITSELF = /\b(begins|began|breaks out|outbreak|ends|ended|declares? war|declaration of war|armistice|surrenders?|ceasefire|peace treaty|treaty of)\b/i;
+function kindFactor(page, evText = '') {
   const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;
+  if (WAR_TITLE.test((page?.title || '').replace(/_/g, ' ').trim()) && !WAR_ITSELF.test(String(evText).replace(/^[^:]{3,60}:\s+/, ''))) return 0.45;
   if (EVENT_LIKE.test(text)) return 1;
   if (STRUCTURE.test(text)) return 0.85;   // a bridge, ship or building: the event (opening, launch, wreck) is its story
   if (PLACE_OR_ORG.test(page?.description || '')) return 0.5;
@@ -125,9 +131,9 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     const a = one(titleOf(ev, 0)), b = one(titleOf(ev, 1));
     if (!a && !b) continue;
     // Main article counts fully; a second linked article adds a little (it is often the place or a person)
-    const fa = kindFactor(pageOf(ev, 0)), fb = kindFactor(pageOf(ev, 1));
+    const fa = kindFactor(pageOf(ev, 0), ev.text), fb = kindFactor(pageOf(ev, 1), ev.text);
     const score = (a ? a.score * fa : 0) + (b ? 0.2 * b.score * fb : 0);
-    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : 'person/topic' });
+    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : fa === 0.45 ? 'whole war (backdrop)' : 'person/topic' });
   }
   out.diag = { titlesAsked: wanted.length, viewsFound: [...views.values()].filter(v => v != null).length, languagesFound: langs.size, recentErrors: errors.slice(0, 6) };
   return out;

@@ -111,15 +111,17 @@ async function peopleFromPages(pages, eventYear) {
   if (!qids.length) return [];
   let rows;
   try {
-    rows = await sparql(`SELECT ?item ?birth ?death WHERE {
+    rows = await sparql(`SELECT ?item ?birth ?death ?img WHERE {
       VALUES ?item { ${qids.map(q => 'wd:' + q).join(' ')} }
       ?item wdt:P31 wd:Q5 .
-      OPTIONAL { ?item wdt:P569 ?birth } OPTIONAL { ?item wdt:P570 ?death } }`);
+      OPTIONAL { ?item wdt:P569 ?birth } OPTIONAL { ?item wdt:P570 ?death } OPTIONAL { ?item wdt:P18 ?img } }`);
   } catch (e) { note('wikidata people', e.message); return []; }
   const seen = new Map();
   for (const r of rows) {
     const q = r.item.value.split('/').pop();
-    if (!seen.has(q)) seen.set(q, { born: yearOf(r.birth?.value), died: yearOf(r.death?.value) });
+    if (!seen.has(q)) seen.set(q, { born: yearOf(r.birth?.value), died: yearOf(r.death?.value),
+      // a portrait from Wikidata, for people whose Wikipedia article gives none (standard width 330)
+      img: r.img?.value ? r.img.value.replace(/^http:/, 'https:').replace(/\?.*$/, '') + '?width=330' : null });
   }
   const out = [];
   for (const [q, life] of seen) {
@@ -129,7 +131,7 @@ async function peopleFromPages(pages, eventYear) {
     if (eventYear && life.died != null && life.died < eventYear - 5) continue;
     const name = p.normalizedtitle || p.titles?.normalized || String(p.title || '').replace(/_/g, ' ');
     out.push({ name, role: p.description || '', extract: (p.extract || '').slice(0, 400),
-      thumbnail: p.thumbnail?.source || null, url: p.content_urls?.desktop?.page || null,
+      thumbnail: p.thumbnail?.source || life.img || null, url: p.content_urls?.desktop?.page || null,
       born: life.born, died: life.died, ruler: RULER.test(p.description || ''), confirmed: true, qid: q });
   }
   return out.slice(0, 6);
@@ -143,6 +145,17 @@ async function placesFor(qid) {
       wd:${qid} (wdt:P17|wdt:P276|wdt:P131|wdt:P495) ?p . ?p rdfs:label ?l FILTER(lang(?l) = "en") } LIMIT 8`);
     return uniq(rows.map(r => r.l.value)).slice(0, 5);
   } catch (e) { note('wikidata places', e.message); return []; }
+}
+
+// The war an event belongs to (Wikidata "part of" and "conflict"): General Order No. 11 (1862) → American Civil War
+async function warsFor(qid) {
+  if (!qid) return [];
+  try {
+    const rows = await sparql(`SELECT DISTINCT ?l WHERE {
+      { wd:${qid} wdt:P361 ?w } UNION { wd:${qid} wdt:P607 ?w } UNION { wd:${qid} wdt:P361/wdt:P361 ?w }
+      ?w rdfs:label ?l FILTER(lang(?l) = "en") } LIMIT 8`);
+    return uniq(rows.map(r => r.l.value)).filter(l => BROAD_TITLE.test(norm(l))).slice(0, 3);
+  } catch (e) { note('wikidata wars', e.message); return []; }
 }
 
 // Other names the event is known by (Wikipedia redirects)
@@ -206,6 +219,16 @@ const ERAS = [
   [/\bvikings?\b/, 750, 1100], [/\bmedieval\b/, 450, 1520], [/\b(ancient rome|roman empire|roman republic)\b/, -800, 480],
   [/\bancient egypt\b/, -3200, -30], [/\bancient greece\b/, -1200, -140], [/\baztecs?\b/, 1300, 1530],
   [/\b(wild west|old west)\b/, 1850, 1900], [/\bcolonial america\b/, 1600, 1780],
+  [/\b(american civil war|war between the states|confedera(te|cy))\b/, 1859, 1867], [/\benglish civil wars?\b/, 1640, 1653],
+  [/\bspanish civil war\b/, 1936, 1939], [/\brussian civil war\b/, 1917, 1923], [/\birish civil war\b/, 1922, 1923],
+  [/\b(roundheads?|cavaliers)\b/, 1640, 1653], [/\bwar of 1812\b/, 1812, 1815], [/\bmexican american war\b/, 1846, 1848],
+  // "England's Brutal Civil War", "Rome's Civil Wars": another country's civil war, whatever the wording
+  [/\b(england|englands|english|britain|britains|british|cromwell)\b.{0,30}\bcivil wars?\b|\bcivil wars?\b.{0,20}\b(england|britain)\b/, 1640, 1653],
+  [/\b(spain|spains|spanish|franco)\b.{0,30}\bcivil war\b|\bcivil war\b.{0,20}\bspain\b/, 1936, 1939],
+  [/\b(russia|russias|russian|bolsheviks?)\b.{0,30}\bcivil war\b|\bcivil war\b.{0,20}\brussia\b/, 1917, 1923],
+  [/\b(rome|romes|roman|caesar|caesars|pompey)\b.{0,30}\bcivil wars?\b|\bcivil wars?\b.{0,20}\brome\b/, -133, -27],
+  [/\b(ireland|irelands|irish)\b.{0,30}\bcivil war\b/, 1922, 1923], [/\b(china|chinas|chinese)\b.{0,30}\bcivil war\b/, 1927, 1950],
+  [/\b(greece|greek)\b.{0,30}\bcivil war\b/, 1946, 1949], [/\b(finland|finnish)\b.{0,30}\bcivil war\b/, 1918, 1918],
 ];
 // true when the text names one or more eras and none of them covers the year
 function eraConflict(text, year) {
@@ -224,6 +247,8 @@ function eraConflict(text, year) {
 const WAR_ALIASES = [
   [/^world war (i|one|1)$|^first world war$/, ['world war i', 'world war one', 'world war 1', 'ww1', 'wwi', 'first world war', 'great war']],
   [/^world war (ii|two|2)$|^second world war$/, ['world war ii', 'world war two', 'world war 2', 'ww2', 'wwii', 'second world war']],
+  // a bare "Civil War" counts for the American one; titles naming another country's civil war are kept out by ERAS
+  [/^(american|us|u s) civil war$/, ['american civil war', 'civil war', 'us civil war', 'u s civil war', 'war between the states']],
 ];
 const aliasesOf = n => { const k = norm(n); for (const [re, list] of WAR_ALIASES) if (re.test(k)) return list; return []; };
 // "World War I: The Serbian Army recaptures Belgrade …": the linked page is the whole war, the sentence is the event
@@ -272,15 +297,16 @@ async function enrich(ev, fullText, opts = {}) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const year = parseInt(ev.year, 10) || 0;
   const key = pageTitle || (ev.text || '').slice(0, 80);
-  return topic('enrich', `v5|${key}|${broadParts(ev, pageTitle).broad ? norm(ev.text || '').slice(0, 80) : ''}|${year}`, async () => {
-    const [people, altNames, places] = await Promise.all([
+  return topic('enrich', `v6|${key}|${broadParts(ev, pageTitle).broad ? norm(ev.text || '').slice(0, 80) : ''}|${year}`, async () => {
+    const [people, altNames, places, wars] = await Promise.all([
       peopleFromPages(ev.pages || [], year),
       altNamesFor(pageTitle),
       placesFor(ev.pages?.[0]?.wikibase_item),
+      warsFor(ev.pages?.[0]?.wikibase_item),
     ]);
     // a broad page (the whole of World War I) mentions everything; the period comes from this event's own sentence
     const broad = broadParts(ev, pageTitle).broad;
-    return { people, altNames, places, period: periodContext(year, broad ? `${pageTitle} ${ev.text || ''}` : (ev.text || '') + ' ' + (fullText || '')) };
+    return { people, altNames, places, wars, period: periodContext(year, broad ? `${pageTitle} ${ev.text || ''}` : (ev.text || '') + ' ' + (fullText || '')) };
   }, { days: 60, fresh: !!opts.fresh });
 }
 
@@ -338,6 +364,7 @@ const DEFAULT_CHANNELS = [
   '@Lindybeige', '@RealTimeHistory', '@Biographics', '@SmithsonianChannel',
   // movie-vs-reality channels: the event is usually named in the description, not the title
   '@HistoryBuffs:commentary', '@DrunkHistory:commentary:Drunk History',
+  'v=6YcEUPaAVws:commentary:Reel History',          // historian Jared Frederick on history films (channel found from one of its videos)
   // Drunk History segments on other channels. The 5th field keeps only videos whose title or description says so.
   // "v=VIDEOID" means "the channel that posted this video" (for channels whose @handle we don't know).
   'PLD7nPL1U-R5pSwKIcVaIQrG5BnGMbHI5H:commentary:Drunk History (Comedy Central)',
@@ -445,6 +472,7 @@ function refreshCatalogs(force = false) {
 //   20  names the specific event (Battle of Kolubara)
 //   15  the broad topic plus this event's own place or people (World War I + Belgrade/Serbia)
 //   10  the event's page name (for a broad page: the whole war — these sort to the end)
+//     8  the war the event belongs to (General Order No. 11 → "What Was It Like To Be A Civil War Soldier?")
 //    7  one of the key people
 function nameScore(text, ctx) {
   const t = norm(text);
@@ -457,6 +485,7 @@ function nameScore(text, ctx) {
     if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) { s = Math.max(s, 10); broadHit = true; }
     for (const a of aliasesOf(n)) if (has(t, a)) { s = Math.max(s, 10); broadHit = true; }
   }
+  for (const w of ctx.wars || []) if (has(t, norm(w)) || aliasesOf(w).some(a => has(t, a))) s = Math.max(s, 8);
   if (ctx.broad && (ctx.specificWords || []).length) {
     const tokens = t.split(' ');
     const yearNear = [...t.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 2);
@@ -504,7 +533,7 @@ function periodScore(text, ctx) {
 }
 
 // "Fun History": entertaining takes (Weird History, History Buffs, Drunk History). They get their own slider.
-const FUN_CHANNEL = /weird history|history buffs|drunk history/i;
+const FUN_CHANNEL = /weird history|history buffs|drunk history|reel history/i;
 const isFun = ch => ch.kind === 'commentary' || (ch.kind !== 'food' && ch.kind !== 'life' && FUN_CHANNEL.test(`${ch.title || ''} ${ch.handle || ''}`));
 const fromCatalog = (v, ch, why, s) => ({ id: v.id, title: v.t, channel: (ch.label && !/^(PL|UU|OL|FL)/.test(ch.label) ? ch.label : '') || ch.title || ch.handle, thumb: v.th, why, subs: ch.subs ?? null, rank: s || 0 });
 
@@ -519,6 +548,7 @@ function descScore(desc, ctx, broadOK = true) {
     const k = norm(n); if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) return 5;
     for (const a of aliasesOf(n)) if (has(t, a)) return 5;
   }
+  for (const w of ctx.wars || []) if (has(t, norm(w)) || aliasesOf(w).some(a => has(t, a))) return 4;
   return 0;
 }
 
@@ -533,7 +563,7 @@ async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
   const direct = [], period = [], fun = [];
   // Films about this event, so History Buffs' "how accurate is this movie?" breakdown can be found
-  const filmList = films.filmsFor(ctx.year, [ctx.text, ...(ctx.eventNames || []), ...(ctx.specificNames || []), ...(ctx.peopleNames || [])].join(' | '));
+  const filmList = films.filmsFor(ctx.year, [ctx.text, ...(ctx.eventNames || []), ...(ctx.specificNames || []), ...(ctx.peopleNames || []), ...(ctx.wars || [])].join(' | '));
   for (const ch of cats) {
     const funCh = isFun(ch);
     const into = funCh ? fun : direct;
@@ -560,7 +590,7 @@ async function catalogMatches(ctx) {
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx, ch.kind === 'commentary');
       if (ds && !eraConflict(v.t, ctx.year)) { into.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
       // fun channels: a segment dated to the event's own year ("The 1914 Christmas Truce")
-      if (funCh && ctx.year >= 1500 && !eraConflict(v.t, ctx.year) && [...norm(v.t).matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => Math.abs(+m[1] - ctx.year) <= 1)) {
+      if (funCh && ctx.year >= 1500 && !eraConflict(v.t, ctx.year) && [...norm(v.t).matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => +m[1] === ctx.year)) {
         fun.push({ s: 4, subs: ch.subs || 0, v: fromCatalog(v, ch, 'year', 4) }); continue;
       }
     }
@@ -649,7 +679,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v6:yt:${norm(ctx.key).slice(0, 160)}`;
+  const k = `pable:topic:v7:yt:${norm(ctx.key).slice(0, 160)}`;
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -662,6 +692,40 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
 // ═══════════════════════════════════════════════════════════════════════
 const MET = 'https://collectionapi.metmuseum.org/public/collection/v1';
 const COIN_WORDS = /\b(coins?|denarius|denarii|penny|pennies|pfennig|solidus|dirham|dinar|florin|ducat|groat|stater|drachm|tetradrachm|obol|aureus|sestertius|follis|thaler|taler|doubloon|escudo|guinea|sovereign|shilling|mohur|rupee|real|reales|livre|sou|ecu|écu|noble|angel|bracteate|hyperpyron|miliaresion|cash coin|mon|tremissis|siliqua|antoninianus|cents?|dollars?|halfpenny|farthing|dimes?|pistareen|pesos?|francs?|lira|groschen|kreuzer|kopeks?|kopecks?|krona|ore|half dollar|pence)\b/i;
+
+// Things with "coin" in the name that aren't coins: they belong with the artifacts, not the coins
+const NOT_COIN = /\b(coin[ -]?(purse|bank|box|holder|scale|scales|weight|weights|balance|tray|cabinet|case|dish|silver|spoon|mould|mold|die|press|counter|sorter|changer|glass|pendant|bracelet|necklace|brooch|ring)|purse|piggy ?bank|money ?box|reticule|wallet|spoons?|ladle|tankard|beaker|cup|bowl|teapot|jewel+ery|necklace|bracelet|brooch|pendant)\b/i;
+const isCoin = o => COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && !NOT_COIN.test(`${o.objectName} ${o.classification} ${o.title}`);
+
+// Wikimedia Commons sorts coins by year ("Category:1862 coins", "Category:1862 coins of the United States"):
+// for events that name no ruler, the coins struck that year, the event's own country first
+async function commonsYearCoins(ctx) {
+  const y = ctx.year; if (!(y >= 1500 && y <= 2000)) return [];
+  const where = uniq([...(ctx.countries || []), ...(ctx.places || [])]).slice(0, 3);
+  const wanted = where.map(p => norm(p)).filter(Boolean);
+  const out = [];
+  const take = async (cat, own) => {
+    const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=categorymembers&gcmtitle=${enc('Category:' + cat)}&gcmtype=file&gcmlimit=40&prop=imageinfo&iiprop=url&iiurlwidth=330`);
+    for (const pg of d.query?.pages || []) {
+      const ii = pg.imageinfo?.[0];
+      if (!ii?.thumburl || /\.(svg|pdf|tiff?)$/i.test(ii.url || '')) continue;
+      const t = String(pg.title || '').replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' ');
+      if (NOT_COIN.test(t) || /\b(banknote|note|stamp|medal|token)\b/i.test(t)) continue;
+      const here = own || wanted.some(w => norm(t).includes(w) || (DEMONYMS[w] || []).some(d => norm(t).includes(d)));
+      out.push({ url: ii.thumburl, caption: t.slice(0, 110), source: 'Wikimedia Commons', link: ii.descriptionurl || null, kind: 'coin', here });
+    }
+  };
+  for (const yy of [y, y - 1, y + 1]) {
+    if (out.filter(c => c.here).length >= 8) break;
+    for (const p of where) { try { await take(`${yy} coins of ${/^united (states|kingdom)$/i.test(p) ? 'the ' + p : p}`, true); } catch (_) {} }
+    try { await take(`${yy} coins`, false); } catch (_) {}
+  }
+  const seen = new Set();
+  const uniqOut = out.filter(c => !seen.has(c.url) && seen.add(c.url));
+  // the event's own country first; coins from elsewhere only if there are none from there
+  const own = uniqOut.filter(c => c.here);
+  return (own.length ? own : uniqOut).slice(0, 10).map(({ here, ...c }) => c);
+}
 
 async function metSearch(params) {
   const qs = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${enc(v)}`).join('&');
@@ -856,7 +920,7 @@ async function commonsCoins(ctx) {
       const cats = [`Coins of ${p.name}`, `Coins of the reign of ${p.name}`, `${p.name} coins`];
       for (const cat of cats) {
         if (out.length >= 6) break;
-        const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=categorymembers&gcmtitle=${enc('Category:' + cat)}&gcmtype=file&gcmlimit=12&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=360`);
+        const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=categorymembers&gcmtitle=${enc('Category:' + cat)}&gcmtype=file&gcmlimit=12&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=330`);
         for (const pg of d.query?.pages || []) {
           const ii = pg.imageinfo?.[0];
           if (!ii?.thumburl || /\.(svg|pdf|tiff?)$/i.test(ii.url || '')) continue;
@@ -908,7 +972,7 @@ function metNamed(o, ctx) {
 
 async function coinsFor(ctx, opts = {}) {
   const y = ctx.year;
-  return topic('coins', `v6|${ctx.key}|${y}`, async () => {
+  return topic('coins', `v7|${ctx.key}|${y}`, async () => {
     const coins = [];
     let stage = ''; const counts = {};
     const push = (arr) => { for (const c of arr) if (c.url && !coins.some(x => x.url === c.url) && coins.length < 24) { coins.push(c); counts[stage] = (counts[stage] || 0) + 1; } };
@@ -927,7 +991,7 @@ async function coinsFor(ctx, opts = {}) {
           if (coins.length >= 20) break;
           const ids = await metSearch({ q: 'coin', hasImages: 'true', dateBegin: y - 30, dateEnd: y + 30, ...extra });
           const objs = await metObjects(ids.slice(0, 18));
-          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.title}`) && (metPlaceOK(o, ctx) || metNamed(o, ctx))
+          push(objs.filter(o => o.isPublicDomain && o.primaryImageSmall && isCoin(o) && (metPlaceOK(o, ctx) || metNamed(o, ctx))
             && (o.objectBeginDate == null || o.objectBeginDate <= y + 30) && (o.objectEndDate == null || o.objectEndDate >= y - 80)).map(o => metItem(o, 'coin')));
         }
       } catch (e) { note('met coins', e.message); }
@@ -960,6 +1024,9 @@ async function coinsFor(ctx, opts = {}) {
         } catch (e) { note('numista', e.message); }
       }
     }
+    // 5. Coins struck that year (Wikimedia Commons), when the sources above found few
+    stage = 'commons-year';
+    if (coins.length < 6) { try { push(await commonsYearCoins(ctx)); } catch (e) { note('commons year coins', e.message); } }
     ctx.debug?.push('coin stages: ' + JSON.stringify(counts));
     return coins;
   }, { fresh: !!opts.fresh });
@@ -1027,6 +1094,13 @@ async function artForRaw(ctx, opts = {}) {
 const EVENT_STOP = new Set(['battle', 'siege', 'treaty', 'party', 'wars', 'with', 'from', 'that', 'this', 'over', 'into', 'kingdom', 'empire',
   'first', 'second', 'third', 'great', 'king', 'queen', 'declaration', 'signing', 'founding', 'death', 'birth', 'attack', 'invasion', 'revolt', 'rebellion',
   'massacre', 'coronation', 'assassination', 'launch', 'opens', 'opening', 'ships', 'museum', 'tea']);
+function warsOf(ev, pageTitle) {
+  const out = [...(ev.wars || [])];
+  const m = /^([^:]{3,60}):\s+/.exec(String(ev.text || '').replace(/\[\[.*?\]\]/g, ''));
+  if (m && BROAD_TITLE.test(norm(m[1]))) out.push(m[1].trim());
+  for (const pg of (ev.pages || []).slice(1)) { const t = String(pg.title || '').replace(/_/g, ' ').replace(/\s*\([^)]*\)$/, ''); if (BROAD_TITLE.test(norm(t))) out.push(t); }
+  return uniq(out.filter(w => norm(w) !== norm(pageTitle))).slice(0, 3);
+}
 function contextFor(ev) {
   const pageTitle = ev.pages?.[0]?.title ? String(ev.pages[0].title).replace(/_/g, ' ') : '';
   const people = [...(ev.keyPeople || []), ...(ev.curated?.people || [])].map(p => ({ name: p.name, ruler: p.ruler ?? RULER.test(p.role || ''), qid: p.qid }));
@@ -1044,6 +1118,8 @@ function contextFor(ev) {
     places: bp.broad ? uniq([...(bp.countries || []), ...(ev.places || [])]).slice(0, 4) : (ev.places || []),
     period: ev.period || periodContext(parseInt(ev.year, 10) || 0, ev.text || ''),
     ...broadParts(ev, pageTitle),
+    // the war the event belongs to: General Order No. 11 → American Civil War (ranks below the event itself)
+    wars: bp.broad ? [] : warsOf(ev, pageTitle),
     // distinctive words of the event's own name — a video about a person must also mention one of these
     eventWords: uniq(uniq([pageTitle, ...(ev.altNames || [])]).flatMap(n => norm(n).split(' ')).filter(w => w.length >= 4 && !EVENT_STOP.has(w))).slice(0, 8),
   };
@@ -1060,4 +1136,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { catalogMatches, commonsYearCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

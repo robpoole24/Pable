@@ -1,0 +1,65 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   PABLE — mainpage.js
+   Which linked Wikipedia article is the event itself?
+
+   Wikipedia's "On this day" entries list their links in the order they
+   appear, so the first one is often the big subject the event belongs to,
+   not the event:
+     "Saturn's moon Epimetheus is discovered…"     → Saturn  (should be Epimetheus)
+     "World War I: The Battle of Verdun ends…"      → World War I  (should be the battle)
+   Everything in Pable — the story ranking, the front page, every search —
+   reads the first article, so this moves the article that is really about
+   the event to the front. A linked article wins when its summary mentions
+   the event's year, or it describes itself as part of another linked
+   article ("Moon of Saturn", "battle of World War I"), and it is not a
+   person, place or organisation. When nothing clearly beats the first
+   link, the order is left alone.
+   ═══════════════════════════════════════════════════════════════════════ */
+'use strict';
+
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const bare = t => String(t || '').replace(/_/g, ' ').replace(/\s*\([^)]*\)\s*$/, '').trim();       // "Epimetheus (moon)" → "Epimetheus"
+const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade))$/;
+const PERSON = /\b(born|astronomer|politician|statesman|actor|actress|singer|songwriter|rapper|musician|writer|author|novelist|poet|painter|sculptor|artist|architect|composer|conductor|philosopher|theologian|scientist|physicist|chemist|biologist|mathematician|engineer|inventor|explorer|aviator|astronaut|cosmonaut|businessman|businesswoman|entrepreneur|footballer|cricketer|boxer|wrestler|athlete|player|coach|activist|journalist|lawyer|judge|jurist|soldier|officer|general|admiral|commander|monk|nun|saint|pope|bishop|cardinal|king|queen|emperor|empress|prince|princess|duke|duchess|sultan|tsar|pharaoh|president|prime minister|chancellor|governor|senator|diplomat|spy|criminal|murderer|outlaw)\b/i;
+const PLACE_ORG = /\b(country|sovereign state|state of|province|capital|city|town|village|municipality|island|river|mountain|region|territory|county|district|company|corporation|airline|agency|institute|university|college|school|organi[sz]ation|political party|newspaper|band|army|navy|air force|military|team|club)\b/i;
+const EVENT_WORD = /\b(battle|siege|war|treaty|massacre|disaster|incident|expedition|eclipse|election|revolution|invasion|crisis|earthquake|flood|uprising|rebellion|coup|attack|bombing|crash|famine|conference|declaration|campaign|flight|launch|mission|explosion|fire|strike|trial|assassination|coronation|armistice|landing|landings|raid|offensive|operation|discovery|sinking|shipwreck|riot|protest|act|accident)\b/i;
+
+const isPerson = p => PERSON.test(p.description || '') || /^[^.(]{2,80}\((born|b\.|c\.\s?\d|\d{1,2} \w+ \d{3,4}|\w+ \d{1,2}, \d{3,4}|\d{3,4}\s*[–-])/.test(p.extract || '');
+
+function pageScore(p, ev, text, all) {
+  const year = parseInt(ev.year, 10);
+  const title = bare(p.title);
+  const t = norm(title);
+  let s = 0;
+  if (t && (' ' + norm(text) + ' ').includes(' ' + t + ' ')) s += 2;                   // named in the event's sentence
+  if (year && new RegExp(`\\b${year}\\b`).test(`${p.description || ''} ${p.extract || ''}`)) s += 3;   // dated to the event
+  if (EVENT_WORD.test(`${title} ${p.description || ''}`)) s += 1;
+  // describes itself as part of another linked article: "Moon of Saturn", "1916 battle of World War I"
+  const desc = ' ' + norm(p.description) + ' ';
+  if (all.some(o => o !== p && norm(bare(o.title)).length > 3 && desc.includes(' ' + norm(bare(o.title)) + ' '))) s += 2;
+  if (WAR_TITLE.test(t)) s -= 3;                                                       // a whole war is the backdrop, not the event
+  if (PLACE_ORG.test(p.description || '')) s -= 2;
+  return s;
+}
+
+// → the same event with the article about the event first (a copy; the original is not changed)
+function withMainPage(ev) {
+  const pages = ev && Array.isArray(ev.pages) ? ev.pages : [];
+  if (pages.length < 2) return ev;
+  const text = String(ev.text || '').replace(/\[\[.*?\]\]/g, '').replace(/^[^:]{3,60}:\s+/, '');   // "World War I: …" → the sentence
+  const scored = pages.map((p, i) => ({ p, i, s: isPerson(p) ? -99 : pageScore(p, ev, text, pages) }));
+  const first = scored[0];
+  const best = scored.slice(1).filter(x => x.s >= 3 && !PLACE_ORG.test(x.p.description || '')).sort((a, b) => b.s - a.s)[0];
+  if (!best || best.s < first.s + 2) return ev;
+  return { ...ev, pages: [best.p, ...pages.filter((_, i) => i !== best.i)], mainPageMovedFrom: bare(first.p.title) };
+}
+
+// The war an event belongs to, for spreading the day's top stories ("World War I: …", or a linked war article)
+function warOf(ev) {
+  const m = /^([^:]{3,60}):\s+/.exec(String(ev.text || '').replace(/\[\[.*?\]\]/g, ''));
+  if (m && WAR_TITLE.test(norm(m[1]))) return norm(m[1]).replace(/^first world war$/, 'world war i').replace(/^second world war$/, 'world war ii');
+  for (const p of ev.pages || []) { const t = norm(bare(p.title)); if (WAR_TITLE.test(t)) return t; }
+  return null;
+}
+
+module.exports = { withMainPage, warOf, _test: { pageScore, isPerson } };

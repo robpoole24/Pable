@@ -14,6 +14,7 @@ const contemporaries = require('./contemporaries');
 const words = require('./words');
 const newsreels = require('./newsreels');
 const historicmaps = require('./historicmaps');
+const { withMainPage, warOf } = require('./mainpage');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
   get: k => redis ? redis.get(k) : Promise.resolve(null),
@@ -192,7 +193,7 @@ async function fetchFullArticle(title) {
       try {
         const imgTitle  = encodeURIComponent(mapImage.title.replace('File:',''));
         const imgInfo   = await apiFetch(
-          `https://en.wikipedia.org/w/api.php?action=query&titles=File:${imgTitle}&prop=imageinfo&iiprop=url|thumburl&iiurlwidth=800&format=json&origin=*`
+          `https://en.wikipedia.org/w/api.php?action=query&titles=File:${imgTitle}&prop=imageinfo&iiprop=url|thumburl&iiurlwidth=960&format=json&origin=*`
         );
         const imgData   = imgInfo?.query?.pages;
         const imgEntry  = imgData ? Object.values(imgData)[0]?.imageinfo?.[0] : null;
@@ -314,7 +315,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     for (const q of queries.slice(0,3)) {
       if (images.length >= 8) break;
       const data = await apiFetch(
-        `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=400&format=json&origin=*&gsrlimit=8`
+        `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrnamespace=6&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=500&format=json&origin=*&gsrlimit=8`
       ).catch(()=>({}));
       for (const p of Object.values(data.query?.pages||{})) {
         const url = p.imageinfo?.[0]?.url;
@@ -332,7 +333,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     if (goodies.music.pending) goodies._pending = { ...(goodies._pending||{}), music: true };
   } catch (e) { sources.note('music', e.message); }
 
-  // ── Newsreels of the time (1930–1970 by default): from the imported channel lists, no YouTube quota ──
+  // ── Newsreels of the time (1910–1985 by default): from the imported channel lists, no YouTube quota ──
   try {
     goodies.newsreels = await newsreels.newsreelsFor(ctx, { max: 50, eraConflict: sources.eraConflict });
   } catch (e) { sources.note('newsreels', e.message); goodies.newsreels = []; }
@@ -547,7 +548,7 @@ async function enrichEvents(events) {
 
       const enriched = { ...ev, fullText, fullSummary:article?.extract||ev.pages?.[0]?.extract||'',
         entities, peopleSummaries:peopleSummaries.filter(Boolean),
-        keyPeople:peopleSummaries.filter(Boolean), altNames:extra.altNames||[], places:extra.places||[], period:extra.period||null,
+        keyPeople:peopleSummaries.filter(Boolean), altNames:extra.altNames||[], places:extra.places||[], wars:extra.wars||[], period:extra.period||null,
         coordinates:article?.coordinates||ev.pages?.[0]?.coordinates||null,
         infoboxMapUrl:article?.infoboxMapUrl||null, queryExpansion, curated };
 
@@ -590,7 +591,8 @@ async function buildDailyEvents() {
 
   // Rank by real-world impact: readers of the main Wikipedia article over the past year + how many
   // language editions it has. If Wikimedia can't be reached, fall back to the older heuristic.
-  const candidates = data.events || [];
+  // the linked article that is really about the event goes first (Epimetheus, not Saturn; the battle, not the whole war)
+  const candidates = (data.events || []).map(withMainPage);
   let impact = new Map();
   try { impact = await impactScores(candidates); }
   catch (e) { console.warn('Impact scoring failed, using fallback order:', e.message); }
@@ -600,6 +602,15 @@ async function buildDailyEvents() {
     // events with impact data always outrank those without; the old heuristic breaks ties
     return { ev: im ? { ...ev, impact: im } : ev, score: (im ? 1000 + im.score : 0) + scoreEvent(ev) / 1000 };
   }).sort((a,b)=>b.score-a.score);
+  // One war shouldn't fill the top of every day just because it lasted years: each further event from the same war
+  // gives up a little (×0.92, ×0.84 …), so a tide-turning battle still leads but the rest make room for other history
+  const perWar = {};
+  for (const x of scored) {
+    const w = warOf(x.ev); if (!w || !x.ev.impact) continue;
+    const n = perWar[w] = (perWar[w] || 0) + 1;
+    if (n > 1) { const f = Math.max(0.7, 1 - 0.08 * (n - 1)); x.ev = { ...x.ev, impact: { ...x.ev.impact, score: Math.round(x.ev.impact.score * f * 10) / 10, sameWar: n } }; x.score = 1000 + x.ev.impact.score + scoreEvent(x.ev) / 1000; }
+  }
+  scored.sort((a,b)=>b.score-a.score);
 
   // Most-significant first — but history is not only recent: reserve a slot for the best event of each
   // era before 1900 (page views favour recent events), and keep any one era from taking over.
@@ -978,8 +989,8 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
     const ev = { year, text: req.query.text ? String(req.query.text) : (sum?.extract || title), pages };
     const extra = await sources.enrich(ev, sum?.extract || '', { fresh: true });
     out.people = (extra.people||[]).map(p => `${p.name} (${p.born ?? '?'}–${p.died ?? '?'})${p.ruler?' ruler':''}`);
-    out.altNames = extra.altNames; out.places = extra.places; out.period = extra.period;
-    const ctx = sources.contextFor({ ...ev, keyPeople: extra.people, altNames: extra.altNames, places: extra.places, period: extra.period });
+    out.altNames = extra.altNames; out.places = extra.places; out.wars = extra.wars; out.period = extra.period;
+    const ctx = sources.contextFor({ ...ev, keyPeople: extra.people, altNames: extra.altNames, places: extra.places, wars: extra.wars, period: extra.period });
     out.focus = { broad: !!ctx.broad, specificNames: ctx.specificNames, specificWords: ctx.specificWords, places: ctx.places };
     ctx.debug = [];
     const coins = await sources.coinsFor(ctx, { fresh: true });
@@ -1055,12 +1066,16 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
     const { mm, dd } = getMonthDayPacific();
     const data = await apiFetch(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${mm}/${dd}`,
       { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational)' } });
-    const events = data.events || [];
+    const events = (data.events || []).map(withMainPage);
     const impact = await impactScores(events);
+    const perWar = {};
     const rows = events.map(ev => {
       const im = impact.get(ev);
-      return { year: ev.year, page: ev.pages?.[0]?.title || null, score: im?.score ?? null, kind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
+      return { ev, year: ev.year, page: ev.pages?.[0]?.title || null, movedFrom: ev.mainPageMovedFrom || null, war: warOf(ev), score: im?.score ?? null, kind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
     }).sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
+    for (const r of rows) { if (!r.war || r.score == null) continue; const n = perWar[r.war] = (perWar[r.war] || 0) + 1; if (n > 1) r.score = Math.round(r.score * Math.max(0.7, 1 - 0.08 * (n - 1)) * 10) / 10; delete r.ev; }
+    rows.forEach(r => delete r.ev);
+    rows.sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
     res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, diagnostics: impact.diag, ranked: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
