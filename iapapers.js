@@ -51,7 +51,7 @@ function namesDate(doc, date) {
 
 // "san-antonio-express-news-1977-12-31" → "San Antonio Express News"; titles are used when they read well
 function paperOf(doc) {
-  const t = String(doc.title || '').replace(/\s*[-–—,]?\s*(\w+ \d{1,2},? \d{4}|\d{4}[-_.]\d{2}[-_.]\d{2}|\d{8}|volume.*|vol\..*)$/i, '').trim();
+  const t = String(doc.title || '').replace(/\s*\(\s*[\d\s,./_-]{6,}\)\s*$/, '').replace(/\s*[-–—,]?\s*(\w+ \d{1,2},? \d{4}|\d{4}[-_.]\d{2}[-_.]\d{2}|\d{8}|volume.*|vol\..*)$/i, '').trim();
   if (t.length >= 4 && !/^\d/.test(t)) return t;
   return String(doc.identifier || '').replace(/[-_]?\d{4}[-_.]?\d{2}[-_.]?\d{2}.*$/, '').replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()).trim();
 }
@@ -136,7 +136,7 @@ function articleText(page, region) {
 const pageOf = (id, n) => `https://archive.org/download/${id}/page/n${n}`;
 
 // Check one issue: which pages report the event?
-async function checkIssue(doc, queries, debug) {
+async function checkIssue(doc, queries, debug, evDate = '') {
   const meta = await iaGet(`https://archive.org/metadata/${enc(doc.identifier)}`);
   const file = (meta.files || []).find(f => /_djvu\.xml$/.test(f.name));
   if (!file) { debug?.push(`  ${doc.identifier}: no page text`); return null; }
@@ -163,7 +163,7 @@ async function checkIssue(doc, queries, debug) {
     url: `https://archive.org/details/${doc.identifier}/page/n${best.n}`,
     paper: paperOf(doc), place, date: prettyDate(doc.date), isoDate: doc.date, snippet: '',
     pageImg: pageOf(doc.identifier, best.n), hl: best.a.hl, region: null,
-    score: best.a.score, terms: best.terms, source: 'the Internet Archive'
+    score: best.a.score + (best.n === 0 ? 4 : 0) + (doc.date > evDate ? 3 : 0), terms: best.terms, source: 'the Internet Archive'
   };
 }
 
@@ -179,10 +179,11 @@ async function iaPapersFor(ev, { max = 6, checks = 12, debug = null } = {}) {
   try { docs = await issuesFor(year, +ev.month, +ev.day); } catch (e) { debug?.push(`search: ${e.message}`); return []; }
   const pick = pickIssues(docs, checks);
   debug?.push(`${docs.length} dated English issues, checking ${pick.length}`);
+  const evDate = `${year}-${String(ev.month).padStart(2, '0')}-${String(ev.day).padStart(2, '0')}`;
   const found = [];
   for (const doc of pick) {
     if (found.length >= max) break;
-    try { const p = await checkIssue(doc, queries, debug); if (p) found.push(p); }
+    try { const p = await checkIssue(doc, queries, debug, evDate); if (p) found.push(p); }
     catch (e) { debug?.push(`  ${doc.identifier}: ${e.message}`); }
   }
   return found.sort((a, b) => b.score - a.score || a.isoDate.localeCompare(b.isoDate));
