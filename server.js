@@ -17,6 +17,8 @@ const newsreels = require('./newsreels');
 const historicmaps = require('./historicmaps');
 const nyt = require('./nyt');
 const { withMainPage, warOf } = require('./mainpage');
+const { kindOf, KINDS, HEAVY, diversifyTop } = require('./eventkinds');
+const { moreEvents, calendarEvents } = require('./moreevents');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
   get: k => redis ? redis.get(k) : Promise.resolve(null),
@@ -482,6 +484,20 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     } catch {}
   }
 
+  // ── Documents the hand-picked calendar points to on the Internet Archive (FBI files and the like) ──
+  if (ev.archive?.length) {
+    const docs = [];
+    for (const id of ev.archive.slice(0, 6)) {
+      try {
+        const m = await apiFetch(`https://archive.org/metadata/${encodeURIComponent(id)}`);
+        if (!m?.metadata) continue;
+        const creator = [].concat(m.metadata.creator || [])[0] || '';
+        docs.push({ title: [].concat(m.metadata.title || id)[0], author: creator || 'Internet Archive', url: `https://archive.org/details/${id}`, source: 'Internet Archive' });
+      } catch (_) {}
+    }
+    if (docs.length) goodies.primarySources = [...docs, ...(goodies.primarySources || [])].slice(0, 8);
+  }
+
   // ── DPLA images ────────────────────────────────────────────────────
   try {
     const dplaKey = process.env.DPLA_API_KEY;
@@ -621,15 +637,21 @@ async function buildDailyEvents() {
   // Rank by real-world impact: readers of the main Wikipedia article over the past year + how many
   // language editions it has. If Wikimedia can't be reached, fall back to the older heuristic.
   // the linked article that is really about the event goes first (Epimetheus, not Saturn; the battle, not the whole war)
-  const candidates = (data.events || []).map(withMainPage);
+  // Wikipedia's list leans on wars and rulers, so the hand-picked calendar and Wikidata add crimes, fairs, openings,
+  // films, sports and oddities for this day (see moreevents.js)
+  let extra = [];
+  try { extra = await moreEvents(+mm, +dd, data.events || []); } catch (e) { console.warn('More events failed:', e.message); }
+  console.log(`More events: ${extra.length} (${extra.map(e => `${e.year} ${e.pages?.[0]?.title} [${e.kind}]`).join(' | ')})`);
+  const candidates = [...(data.events || []), ...extra].map(withMainPage);
   let impact = new Map();
   try { impact = await impactScores(candidates); }
   catch (e) { console.warn('Impact scoring failed, using fallback order:', e.message); }
   console.log(`Impact scores for ${impact.size} of ${candidates.length} events`);
   const scored = candidates.map(ev => {
     const im = impact.get(ev);
+    const tagged = { ...ev, kind: kindOf(ev), ...(im ? { impact: im } : {}) };
     // events with impact data always outrank those without; the old heuristic breaks ties
-    return { ev: im ? { ...ev, impact: im } : ev, score: (im ? 1000 + im.score : 0) + scoreEvent(ev) / 1000 };
+    return { ev: tagged, score: (im ? 1000 + im.score : 0) + scoreEvent(ev) / 1000 };
   }).sort((a,b)=>b.score-a.score);
   // One war shouldn't fill the top of every day just because it lasted years: each further event from the same war
   // gives up a little (×0.92, ×0.84 …), so a tide-turning battle still leads but the rest make room for other history
@@ -641,29 +663,47 @@ async function buildDailyEvents() {
   }
   scored.sort((a,b)=>b.score-a.score);
 
-  // Most-significant first — but history is not only recent: reserve a slot for the best event of each
-  // era before 1900 (page views favour recent events), and keep any one era from taking over.
-  const ERA_CAP = 7;
+  // Most-significant first — but history is not only recent, and not only wars and rulers:
+  //  • the hand-picked calendar's events for today come in (up to 3)
+  //  • the best event of each era before 1900 gets a slot (page views favour recent events)
+  //  • the best event of each other kind (crime, disaster, sports, culture …) gets a slot when it is worth reading
+  //  • wars and politics together take at most 7 of the 20, and no era more than 7
+  const ERA_CAP = 7, HEAVY_CAP = 7, PICKS = 3;
   const RESERVE_MIN = 55;   // impact score an old event needs to earn a reserved slot
+  const KIND_MIN = 40;      // …and an event of an under-served kind
   const RESERVED_ERAS = ['ancient', 'early_medieval', 'medieval', 'renaissance', 'early_modern', 'modern'];
-  const eraCounts = {};
+  const eraCounts = {}, kindCounts = {};
   const selected  = [];
-  const take = ev => { const era = getEra(parseInt(ev.year)||0); selected.push(ev); eraCounts[era] = (eraCounts[era] || 0) + 1; };
+  const heavy = () => selected.filter(e => HEAVY.has(e.kind)).length;
+  const take = ev => { const era = getEra(parseInt(ev.year)||0); selected.push(ev); eraCounts[era] = (eraCounts[era] || 0) + 1; kindCounts[ev.kind] = (kindCounts[ev.kind] || 0) + 1; };
+  for (const { ev } of scored.filter(x => x.ev.pick).slice(0, PICKS)) take(ev);
   for (const era of RESERVED_ERAS) {
     const best = scored.find(({ ev }) => getEra(parseInt(ev.year)||0) === era && !selected.includes(ev));
     if (best && (best.ev.impact?.score ?? 0) >= RESERVE_MIN) take(best.ev);   // only if it genuinely mattered
   }
+  for (const kind of KINDS.filter(k => !HEAVY.has(k) && k !== 'other')) {
+    if (kindCounts[kind]) continue;
+    const best = scored.find(({ ev }) => ev.kind === kind && !selected.includes(ev));
+    if (best && (best.ev.impact?.score ?? 0) >= KIND_MIN) take(best.ev);
+  }
   for (const { ev } of scored) {
     if (selected.length >= 20) break;
     if (selected.includes(ev)) continue;
+    if (HEAVY.has(ev.kind) && heavy() >= HEAVY_CAP) continue;
     if ((eraCounts[getEra(parseInt(ev.year)||0)] || 0) < ERA_CAP) take(ev);
   }
   for (const { ev } of scored) {
     if (selected.length >= 20) break;
     if (!selected.includes(ev)) take(ev);
   }
-  // Show the chosen 20 by impact (the client also sorts by impact when scores are present)
+  // Show the chosen 20 by impact, with the first five all different kinds (among the strong ones)
   selected.sort((a, b) => (b.impact?.score ?? -1) - (a.impact?.score ?? -1));
+  const topScore = selected[0]?.impact?.score ?? 0;
+  const strong = selected.filter(e => (e.impact?.score ?? 0) >= topScore * 0.6);
+  const ordered = diversifyTop(strong, 5);
+  selected.splice(0, selected.length, ...ordered, ...selected.filter(e => !strong.includes(e)));
+  selected.forEach((e, i) => { selected[i] = { ...e, rank: i }; });   // the page shows them in this order
+  console.log('Kinds today:', JSON.stringify(kindCounts));
   console.log('Selected by impact:', selected.map(e => `${e.year} ${(e.pages?.[0]?.title||'').slice(0,30)} (${e.impact?.score ?? '–'})`).join(' | '));
 
   console.log(`Selected ${selected.length} events. Enriching (Wikipedia only)…`);
@@ -1095,17 +1135,20 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
     const { mm, dd } = getMonthDayPacific();
     const data = await apiFetch(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${mm}/${dd}`,
       { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational)' } });
-    const events = (data.events || []).map(withMainPage);
+    const debug = [];
+    const extra = await moreEvents(+mm, +dd, data.events || [], { debug }).catch(e => { debug.push(e.message); return []; });
+    const events = [...(data.events || []), ...extra].map(withMainPage);
     const impact = await impactScores(events);
     const perWar = {};
     const rows = events.map(ev => {
       const im = impact.get(ev);
-      return { ev, year: ev.year, page: ev.pages?.[0]?.title || null, movedFrom: ev.mainPageMovedFrom || null, war: warOf(ev), score: im?.score ?? null, kind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
+      return { ev, year: ev.year, page: ev.pages?.[0]?.title || null, kind: kindOf(ev), from: ev.source || 'wikipedia', pick: !!ev.pick, movedFrom: ev.mainPageMovedFrom || null, war: warOf(ev), score: im?.score ?? null, pageKind: im?.kind ?? null, views: im?.views ?? null, languages: im?.langs ?? null };
     }).sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
     for (const r of rows) { if (!r.war || r.score == null) continue; const n = perWar[r.war] = (perWar[r.war] || 0) + 1; if (n > 1) r.score = Math.round(r.score * Math.max(0.7, 1 - 0.08 * (n - 1)) * 10) / 10; delete r.ev; }
     rows.forEach(r => delete r.ev);
     rows.sort((a,b) => (b.score ?? -1) - (a.score ?? -1));
-    res.json({ date: `${mm}/${dd}`, candidates: rows.length, scored: rows.filter(r => r.score != null).length, diagnostics: impact.diag, ranked: rows });
+    const kinds = rows.reduce((o, r) => (o[r.kind] = (o[r.kind] || 0) + 1, o), {});
+    res.json({ date: `${mm}/${dd}`, candidates: rows.length, added: extra.length, kinds, moreDebug: debug, scored: rows.filter(r => r.score != null).length, diagnostics: impact.diag, ranked: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -1142,6 +1185,19 @@ app.get('/api/iapapers/test', requireAdmin, async (req, res) => {
       people: String(q.people || '').split('|').filter(Boolean)
     }, { max: 6, debug });
     res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, date: p.date, marks: p.hl.length, pages: p.pages.length, textStart: (p.article || '').slice(0, 300), picture: `${p.pageImg}_w1200.jpg`, url: p.url })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin: check the hand-picked calendar against Wikipedia (every entry, or ?month=7&day=22)
+app.get('/api/calendar/check', requireAdmin, async (req, res) => {
+  try {
+    const { calendar } = require('./moreevents');
+    const days = req.query.month ? [[+req.query.month, +req.query.day]]
+      : [...new Set(calendar().map(c => c.date))].map(d => d.split('-').map(Number));
+    const debug = [];
+    let ok = 0;
+    for (const [m, d] of days) ok += (await calendarEvents(m, d, { debug })).length;
+    res.json({ entries: calendar().length, ok, problems: debug.filter(x => !/: ok$/.test(x)), all: debug });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

@@ -157,7 +157,11 @@ async function loadTodayEvents() {
     // Most historically significant first (server scores readers + language editions).
     // Events cached before impact scoring existed have no score, so they stay oldest-to-newest.
     const hasImpact = data.some(e => e.impact && typeof e.impact.score === 'number');
-    todayEvents = hasImpact
+    // The server sets the order (best first, with the top few all different kinds of story) as `rank`
+    const hasRank = data.some(e => typeof e.rank === 'number');
+    todayEvents = hasRank
+      ? data.slice().sort((a,b) => (a.rank ?? 99) - (b.rank ?? 99))
+      : hasImpact
       ? data.slice().sort((a,b) => (b.impact?.score ?? -1) - (a.impact?.score ?? -1))
       : data.slice().sort((a,b) => (parseInt(a.year)||0) - (parseInt(b.year)||0));
     if (document.getElementById('main-content')) renderEventList();
