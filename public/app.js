@@ -414,7 +414,7 @@ async function loadAllGoodies(ev) {
     'g-coins', 'g-cooking', 'g-yt-docs', 'g-yt-news', 'g-archive-video',
     'g-archive-audio', 'g-newsreels', 'g-newspapers', 'g-primary', 'g-etymology',
     'g-thesaurus', 'g-life', 'g-music', 'g-books', 'g-inflation',
-    'g-map', 'g-nasa', 'g-gdelt', 'g-guardian', 'g-newsdata', 'g-texts'
+    'g-map', 'g-nasa', 'g-gdelt', 'g-nyt', 'g-guardian', 'g-newsdata', 'g-texts'
   ];
   container.innerHTML = `
     <div class="goodies-title">Pable's Goodies</div>
@@ -449,21 +449,30 @@ async function loadAllGoodies(ev) {
     const cook = (g.periodVideos || []).filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
     if (cook.length) fillSlot('g-cooking', '🍲', 'Cooking & Life of the Era', videoSliderHTML('cook', cook, ''), 'Tasting History · Townsends · The Victorian Way · Handed Down Kitchen and more');
     const reels = (g.newsreels || []).filter(v => v.id && !seenV.has(v.id) && seenV.add(v.id));
-    if (reels.length) fillSlot('g-newsreels', '🎞', 'Newsreels of the Day', videoSliderHTML('reels', reels, 'Shown in cinemas at the time. The language and views are those of the day.'),
+    // a later event about someone the newsreels filmed: their reels from the archive, dated so it's clear they're earlier
+    const archive = reels.length && reels[0].archive;
+    if (archive) reels.forEach(r => { if (r.year && !String(r.title).includes(String(r.year))) r.title = `${r.title} (${r.year})`; });
+    if (reels.length) fillSlot('g-newsreels', '🎞', archive ? 'From the Newsreel Archive' : 'Newsreels of the Day',
+      videoSliderHTML('reels', reels, archive ? `${reels[0].about} in the newsreels, from years before this event. The language and views are those of the day.` : 'Shown in cinemas at the time. The language and views are those of the day.'),
       'British Pathé · Universal Newsreels · AP Archive · British Movietone · The Newsreel Archive · Periscope Film');
     if (fun.length || cook.length || reels.length) setTimeout(initVideoSliders, 0);
   }
 
   // 1b. Who else was alive that day (cached from server)
   if (g.contemporaries?.length) {
-    const html = `<p class="alive-lede">Famous people alive on this very day in ${escH(year)}:</p>
-      <div class="alive-grid">${g.contemporaries.map(p => `
+    const card = p => `
         <a class="alive-card" href="${escH(p.url)}" target="_blank" rel="noopener">
           ${p.img ? `<img src="${escH(wmFix(toHttps(p.img), 250))}" alt="" loading="lazy" onerror="this.outerHTML='<span class=&quot;alive-noimg&quot; aria-hidden=&quot;true&quot;>👤</span>'"/>` : '<span class="alive-noimg" aria-hidden="true">👤</span>'}
           <span class="alive-name">${escH(p.name)}</span>
-          <span class="alive-years">${escH(p.born)}–${escH(p.died)} · age ${escH(p.age)}</span>
+          <span class="alive-years">${escH(p.born)}–${escH(p.died ?? '')} · age ${escH(p.age)}</span>
           <span class="alive-desc">${escH(p.desc || '')}</span>
-        </a>`).join('')}</div>`;
+        </a>`;
+    // grouped (newer builds): in their prime · children then, famous later · the oldest still living
+    const groups = [['prime', `Also alive on this day in ${escH(year)}`], ['young', 'Just kids then — famous later'], ['elder', 'The oldest still living']];
+    const grouped = g.contemporaries.some(p => p.group);
+    const html = grouped
+      ? groups.map(([k, label]) => { const list = g.contemporaries.filter(p => p.group === k); return list.length ? `<p class="alive-lede">${label}:</p><div class="alive-grid">${list.map(card).join('')}</div>` : ''; }).join('')
+      : `<p class="alive-lede">Famous people alive on this very day in ${escH(year)}:</p><div class="alive-grid">${g.contemporaries.map(card).join('')}</div>`;
     fillSlot('g-alive','🕰','Who Else Was Alive', html, 'Wikidata · Wikipedia');
   }
 
@@ -622,6 +631,18 @@ async function loadAllGoodies(ev) {
   }
 
   // 13. Guardian (cached)
+  // The New York Times at the time (1851 to today)
+  if (g.nyt?.length) {
+    const html = `<p class="goodie-context">What the Times reported in the days around the event.</p>` + g.nyt.map(r => `
+      <div class="newspaper-item">
+        ${r.thumbnail ? `<img src="${escH(toHttps(r.thumbnail))}" class="newspaper-thumb" style="height:70px;object-fit:cover;margin-bottom:6px" loading="lazy" onerror="this.style.display='none'"/>` : ''}
+        <div class="newspaper-title"><a href="${escH(r.url)}" target="_blank" rel="noopener">${escH(r.headline || '')}</a></div>
+        <div class="newspaper-meta">${escH(r.date || '')} · The New York Times${r.section ? ' · ' + escH(r.section) : ''}</div>
+        ${r.summary ? `<div class="newspaper-snippet">${escH(r.summary.length > 220 ? r.summary.slice(0, 218) + '…' : r.summary)}</div>` : ''}
+      </div>`).join('');
+    fillSlot('g-nyt', '🗞', 'The New York Times', html, 'The New York Times Article Search API · nytimes.com links may ask you to subscribe');
+  }
+
   if (g.guardian?.length) {
     const html = g.guardian.map(r=>`
       <div class="newspaper-item">

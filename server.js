@@ -14,6 +14,7 @@ const contemporaries = require('./contemporaries');
 const words = require('./words');
 const newsreels = require('./newsreels');
 const historicmaps = require('./historicmaps');
+const nyt = require('./nyt');
 const { withMainPage, warOf } = require('./mainpage');
 // permanent key/value store for the people catalog (no expiry)
 const peopleStore = {
@@ -433,14 +434,18 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     const shown = (ev.peopleSummaries || []).map(p => p && p.name).filter(Boolean)
       .concat((ev.curated?.people || []).map(p => p.name));
     goodies.contemporaries = await contemporaries.contemporariesFor(
-      { year: parseInt(ev.year) || 0, month: +mm, day: +dd, exclude: shown }, peopleStore, { max: 8 });
+      { year: parseInt(ev.year) || 0, month: +mm, day: +dd, exclude: shown, seed: ev.text || '' }, peopleStore, { max: 9 });
   } catch (e) { sources.note('contemporaries', e.message); goodies.contemporaries = []; }
 
   // ── Coins of the period (curated → Smithsonian NNC → The Met → Numista for rulers) ──
   try {
     const curatedCoins = (curated.coins||[]).map(c => ({ ...c, source: c.source || 'Curated' }));
     const found = curatedCoins.length >= 4 ? [] : await sources.coinsFor(ctx);
-    goodies.coins = [...curatedCoins, ...found.filter(c => !curatedCoins.some(x => x.url === c.url))].slice(0,16);   // coins and paper money
+    // coins and banknotes that turned up among the art (Europeana's "1 centas", "Olympische munt") belong here, after the rest
+    const fromArt = (goodies.art || []).filter(a => a.cat === 'money').map(a => ({ ...a, kind: 'coin' }));
+    goodies.art = (goodies.art || []).filter(a => a.cat !== 'money');
+    const money = [...curatedCoins, ...found, ...fromArt].filter((c, i, all) => all.findIndex(x => x.url === c.url) === i);
+    goodies.coins = money.slice(0, 16);   // coins and paper money
   } catch (e) { sources.note('coins', e.message); }
 
   // ── Primary sources (Gutenberg) ────────────────────────────────────
@@ -476,12 +481,25 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     }
   } catch {}
 
+  // ── The New York Times: what it printed at the time (1851 to today; NYT_API_KEY) ──
+  try {
+    const { mm, dd } = getMonthDayPacific();
+    const names = [pageTitle, ...(ctx.specificNames || [])];
+    goodies.nyt = await nyt.nytFor({ year, month: +mm, day: +dd, names }, { cache: redis, max: 8 });
+  } catch (e) { sources.note('nyt', e.message); }
+
   // ── Guardian ───────────────────────────────────────────────────────
   if (year >= 1999) {
     try {
       const gKey = process.env.GUARDIAN_API_KEY;
       if (gKey) {
-        const data = await apiFetch(`https://content.guardianapis.com/search?q=${encodeURIComponent(pageTitle)}&show-fields=thumbnail,trailText,headline&page-size=5&api-key=${gKey}`).catch(()=>({response:{results:[]}}));
+        // the paper's coverage at the time — from the day before to ten days after — not this week's news about the same name
+        const { mm, dd } = getMonthDayPacific();
+        const day = new Date(Date.UTC(year, (+mm || 1) - 1, +dd || 1));
+        const iso = d => d.toISOString().slice(0, 10);
+        const from = iso(new Date(day - 86400000)), to = iso(new Date(+day + 10 * 86400000));
+        const gq = `"${pageTitle.replace(/\s*\([^)]*\)$/, '').replace(/"/g, '')}"`;
+        const data = await apiFetch(`https://content.guardianapis.com/search?q=${encodeURIComponent(gq)}&from-date=${from}&to-date=${to}&order-by=relevance&show-fields=thumbnail,trailText,headline&page-size=8&api-key=${gKey}`).catch(()=>({response:{results:[]}}));
         goodies.guardian = (data.response?.results||[]).slice(0,5).map(r=>({
           url:r.webUrl, headline:r.fields?.headline||r.webTitle,
           date:r.webPublicationDate?.substring(0,10),

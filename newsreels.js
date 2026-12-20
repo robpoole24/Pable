@@ -59,10 +59,46 @@ const variants = n => [...new Set([n, ...SPELLINGS.filter(([re]) => { re.lastInd
 const core = n => { const m = /^(?:the\s+)?(?:attack|raid|bombing|invasion|landings?|siege|sinking|liberation|fall|capture|evacuation|launch)\s+(?:on|of|at)\s+(?:the\s+)?(.+)$/i.exec(n); return m && m[1].split(' ').length >= 2 ? m[1] : null; };
 
 // ctx: sources.contextFor(ev) (specificNames, specificWords, eventNames, peopleNames, broad, year)
+// Pathé often uploads one reel many times under the same name: keep one of each title
+const sameTitle = t => String(t || '').toLowerCase().replace(/\(\d{4}(-\d{4})?\)|\|\s*british path[eé]|selected originals\s*-\s*|\s*-\s*colour|\s*-\s*no sound|aka\b.*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/* A later event about someone the newsreels filmed ("Elizabeth II becomes the oldest British monarch", 2007):
+   their reels from the archive, from their own lifetime — the coronation, the tours, the weddings. */
+async function archiveReels(ctx, { max = 50, debug = null } = {}) {
+  const p = db(); if (!p) return [];
+  const main = (ctx.eventNames || [])[0] || '';
+  const people = (ctx.people || []).filter(x => x.name && x.name.split(' ').length >= 2 && (x.born == null || x.born < TO()) && (x.died == null || x.died > FROM())).slice(0, 2);
+  if (!people.length) return [];
+  const out = [], seen = new Set();
+  for (const person of people) {
+    // the person's other names too, when the event is about them ("Queen Elizabeth II" for Elizabeth II)
+    const names = [...new Set([person.name, ...(norm(main) === norm(person.name) ? (ctx.eventNames || []).slice(1) : [])]
+      .map(n => String(n).replace(/\s*\([^)]*\)$/, '').trim()).filter(n => n.split(' ').length >= 2))];
+    // "Elizabeth II" was "Princess Elizabeth" before her reign ("Queen Elizabeth" is left out: before 1952 that was her mother)
+    const regnal = /^([A-Z][a-z]+) (I|II|III|IV|V|VI|VII|VIII|IX|X)$/.exec(person.name);
+    if (regnal) names.push(`Princess ${regnal[1]}`, `Prince ${regnal[1]}`);
+    const params = [Math.max(FROM(), person.born || FROM()), Math.min(TO(), person.died || TO())];
+    const tq = names.map(n => { params.push(n); return `plainto_tsquery('english', $${params.length})`; }).join(' || ');
+    const { rows } = await p.query(`SELECT video_id, channel, title, yr, ts_rank(tsv, ${tq}) r FROM newsreel_clips
+      WHERE tsv @@ (${tq}) AND yr BETWEEN $1 AND $2 ORDER BY r DESC, yr LIMIT 300`, params);
+    debug?.push({ archive: person.name, names, found: rows.length });
+    for (const r of rows) {
+      const k = sameTitle(r.title); if (!k || seen.has(k)) continue; seen.add(k);
+      out.push({ id: r.video_id, title: r.title, channel: r.channel, year: r.yr, thumb: `https://i.ytimg.com/vi/${r.video_id}/mqdefault.jpg`,
+        why: 'from the archive', archive: true, about: person.name });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
 async function newsreelsFor(ctx, { max = 50, eraConflict = null, debug = null } = {}) {
   const y = +ctx.year;
   const p = db();
-  if (!p || !(y >= FROM() && y <= TO())) return [];
+  if (!p) return [];
+  if (y > TO()) return archiveReels(ctx, { max, debug });
+  if (!(y >= FROM() && y <= TO())) return [];
   const names = [], people = [], places = [], rites = [];
   // a full name must have all its words, in any order ("Queen Elizabeth II Coronation" for "Coronation of Elizabeth II");
   // its short form ("Pearl Harbor") must appear as a phrase
@@ -98,8 +134,6 @@ async function newsreelsFor(ctx, { max = 50, eraConflict = null, debug = null } 
     ORDER BY tier DESC, (yr IS NOT NULL AND abs(yr - $1) <= 1)::int DESC, r DESC LIMIT 400`;
   debug?.push({ names: [...new Set(names)], people: [...new Set(people)], places, rites });
   const { rows } = await p.query(sql, params);
-  // Pathé often uploads one reel many times under the same name: keep one of each title
-  const sameTitle = t => String(t || '').toLowerCase().replace(/\(\d{4}(-\d{4})?\)|\|\s*british path[eé]|selected originals\s*-\s*|\s*-\s*colour|\s*-\s*no sound|aka\b.*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const seen = new Set();
   return rows.filter(r => !(eraConflict && eraConflict(r.title, y)))
     .filter(r => { const k = sameTitle(r.title); if (!k || seen.has(k)) return false; seen.add(k); return true; })
@@ -140,4 +174,4 @@ async function status() {
   return { connected: true, window: `${FROM()}–${TO()}`, channels: rows };
 }
 
-module.exports = { db, ensureSchema, newsreelsFor, status, yearFromTitle, filmYear };
+module.exports = { db, ensureSchema, newsreelsFor, archiveReels, status, yearFromTitle, filmYear };

@@ -1223,3 +1223,6 @@ body.modal-open { overflow: hidden; }
 
 /* Money of the Era: show each coin and banknote whole (engraved notes are art), not cropped to a strip */
 #g-coins .image-item img { height: 180px; object-fit: contain; background: #efe4cc; padding: 6px; box-sizing: border-box; }
+
+/* Who Else Was Alive: space between the groups */
+.alive-grid + .alive-lede { margin-top: 18px; }

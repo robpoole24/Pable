@@ -1,0 +1,1 @@
+{"responseHeader":{"status":0,"QTime":1988,"params":{"query":"collection:newspaperarchive AND date:[2007-12-19T00\\:00\\:00Z TO 2007-12-31T23\\:59\\:59Z]","qin":"collection:newspaperarchive AND date:[2007-12-19 TO 2007-12-31]","fields":"identifier,title,date,imagecount","wt":"json","rows":50,"start":0}},"response":{"numFound":0,"start":0,"docs":[]}}

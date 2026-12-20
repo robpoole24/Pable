@@ -1116,8 +1116,12 @@ async function coinsFor(ctx, opts = {}) {
 const ART_WORDS = /\b(paintings?|portrait|landscape|sculpture|statue|statuette|bust|relief|drawings?|prints?|engravings?|etchings?|woodcuts?|lithograph|fresco|mosaic|icon|miniature|illuminat\w*|manuscript|tapestry|photograph\w*|watercolou?r|sketch|mural|caricature|cartoon|map|panel|magazine|book|volume|broadside|letters?|certificates?|currency|banknotes?|poster|atlas|chart|plan|view)\b/i;
 const ARTIFACT_WORDS = /\b(swords?|daggers?|spears?|lances?|armou?r|helmets?|shields?|muskets?|pistols?|rifles?|guns?|cannons?|axes?|knives|knife|tools?|vessels?|jars?|bowls?|cups?|plates?|dish(?:es)?|pots?|lamps?|keys?|chests?|chairs?|tables?|cabinets?|clocks?|watch|textiles?|costume|dress|coat|waistcoat|buckles?|buttons?|bells?|bottles?|flasks?|jugs?|pitchers?|teapots?|tea ?sets?|spoons?|forks?|brooch(?:es)?|fibulae?|fibula|rings?|bracelets?|necklaces?|pendants?|combs?|toys?|mirrors?|seals?|trunks?|candlesticks?|furniture|tankards?|goblets?|pipes?|saddles?|stirrups?|spurs?|arrowheads?|bullas?|amphorae?|amphora|tiles?|mugs?|bowl|ewers?|trays?|boxes|box|pins?|needles?|scissors|hammers?|anvils?|powder horn|canteen|bayonet|sabre|saber|cutlass|halberd|crossbow|bow|arrow|chalice|censer|reliquary|casket|snuffbox|fan|glove|shoe|boot|hat|cap|bonnet|flag|banner|uniform|drum|fife|violin|lute|harp|flute|horn)\b/i;
 const FINE_ART_CLASS = /\b(paintings?|drawings?|prints?|sculpture|photographs?|manuscripts?|miniatures?|illuminated)\b/i;
+// Money in any of the languages European museums use: "1 centas" (Lithuanian), "Olympische munt" (Dutch), "Münze" …
+// Such items go to Money of the Era, not Art.
+const MONEY_ART = /\b(coins?|coin ?sets?|munt\w*|münz\w*|monet[ae]|monnaies?|pièces? de monnaie|monedas?|centas|centai|centų|pensas|pensai|pensų|penny|pennies|pence|shillings?|dollars?|cents?|euro ?cents?|banknotes?|bank ?notes?|bankbiljet\w*|geldscheine?|billets? de banque|ducats?|florins?|guilders?|gulden|sovereigns?|farthings?)\b/i;
 function artCategory(a) {
   const title = String(a.caption || '').split(' · ')[0];
+  if (MONEY_ART.test(title) && !/\b(paintings?|portrait of|purse|box|bank\b(?! ?note))/i.test(title)) return 'money';
   if (ARTIFACT_WORDS.test(title) && !ART_WORDS.test(title)) return 'artifact';
   if (ART_WORDS.test(title)) return 'art';
   if (FINE_ART_CLASS.test(a.cls || '')) return 'art';
@@ -1174,6 +1178,7 @@ async function artForRaw(ctx, opts = {}) {
 const EVENT_STOP = new Set(['battle', 'siege', 'treaty', 'party', 'wars', 'with', 'from', 'that', 'this', 'over', 'into', 'kingdom', 'empire',
   'first', 'second', 'third', 'great', 'king', 'queen', 'declaration', 'signing', 'founding', 'death', 'birth', 'attack', 'invasion', 'revolt', 'rebellion',
   'massacre', 'coronation', 'assassination', 'launch', 'opens', 'opening', 'ships', 'museum', 'tea']);
+const uniqBy = (a, f) => { const seen = new Set(); return a.filter(x => { const k = f(x); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
 function warsOf(ev, pageTitle) {
   const out = [...(ev.wars || [])];
   const m = /^([^:]{3,60}):\s+/.exec(String(ev.text || '').replace(/\[\[.*?\]\]/g, ''));
@@ -1193,6 +1198,8 @@ function contextFor(ev) {
     year: parseInt(ev.year, 10) || 0,
     eventNames: uniq([pageTitle, ...(ev.altNames || [])]).slice(0, 4),
     peopleNames,
+    // the people with their lifespans (newsreels from a person's own lifetime, for a later event about them)
+    people: uniqBy([...(ev.keyPeople || []), ...(ev.curated?.people || [])], p => p.name).map(p => ({ name: p.name, born: p.born ?? null, died: p.died ?? null })).slice(0, 5),
     rulers: people.filter(p => p.ruler),
     // a broad page's places are the whole war's; the sentence's own countries come first
     places: bp.broad ? uniq([...(bp.countries || []), ...(ev.places || [])]).slice(0, 4) : (ev.places || []),

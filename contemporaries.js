@@ -175,14 +175,53 @@ async function contemporariesFor(ev, store, { max = 8, debug } = {}) {
     if (md && dy === y && dmd && dmd !== '01-01' && dmd < md) return false;
     return y - by >= 5;
   });
-  people.sort((a, b) => b.l - a.l);
-  return people.slice(0, max).map(p => ({
-    name: p.n, born: yearOf(p.b), died: p.d ? yearOf(p.d) : null, age: y - yearOf(p.b),
+  // Not just the most famous names (it would be the same presidents for decades). Three groups, each a mix of fields,
+  // picked with a seed from the event so every page differs but a page stays the same between visits:
+  //   prime — one each from music, film, sport, science, writing, art, business… (at most one politician or royal)
+  //   young — children then, famous later ("Billie Eilish was 6")
+  //   elder — the oldest famous people still living
+  const rnd = seeded(`${y}-${md || ''}-${ev.seed || ''}`);
+  const out = (p, group) => ({
+    name: p.n, born: yearOf(p.b), died: p.d ? yearOf(p.d) : null, age: y - yearOf(p.b), group, field: fieldOf(p.t),
     desc: String(p.t || '').replace(/\s*\(\s*\d{3,4}\s*[–-]\s*\d{0,4}\s*\)/g, '').trim(), links: p.l,
     img: p.i ? `https://commons.wikimedia.org/wiki/Special:FilePath/${p.i}?width=250` : '',
     url: p.u || `https://en.wikipedia.org/wiki/${encodeURIComponent(p.n.replace(/ /g, '_'))}`
-  }));
+  });
+  const age = p => y - yearOf(p.b);
+  const byFame = a => a.sort((x, z) => z.l - x.l);
+  // pick n from the best few, by chance (the best are likelier)
+  const choose = (list, n, pool = 12) => { const top = byFame(list.slice()).slice(0, Math.max(pool, n)); const got = []; while (got.length < n && top.length) got.push(top.splice(Math.floor(rnd() * rnd() * top.length), 1)[0]); return got; };
+  const young = choose(people.filter(p => age(p) >= 5 && age(p) <= 15), 3, 15);
+  const elder = choose(people.filter(p => age(p) >= 80), 2, 8);
+  const taken = new Set([...young, ...elder]);
+  const grown = people.filter(p => !taken.has(p) && age(p) > 15 && age(p) < 80);
+  const fields = {}; for (const p of grown) (fields[fieldOf(p.t)] = fields[fieldOf(p.t)] || []).push(p);
+  const order = Object.keys(fields).filter(f => f !== 'politics' && f !== 'other').sort(() => rnd() - 0.5);
+  const prime = [];
+  for (const f of order) { if (prime.length >= max - 3) break; prime.push(...choose(fields[f], 1, 4)); }
+  for (const f of ['other', 'politics']) if (fields[f] && prime.length < max - 2) prime.push(...choose(fields[f], 1, 6));
+  debug && debug.push(`picked ${prime.length} in their prime (${prime.map(p => fieldOf(p.t)).join(', ')}), ${young.length} young, ${elder.length} elder`);
+  return [...prime.map(p => out(p, 'prime')), ...young.map(p => out(p, 'young')), ...elder.map(p => out(p, 'elder'))];
 }
+
+// a field from the Wikidata description: "American singer, songwriter…" → music
+const FIELDS = [
+  ['politics', /\b(politician|president|prime minister|king|queen|monarch|emperor|empress|statesman|stateswoman|chancellor|dictator|prince|princess|duke|duchess|royal|pope|senator|governor|diplomat|first lady|sultan|tsar|shah)\b/i],
+  ['music', /\b(singer|musician|composer|rapper|songwriter|guitarist|pianist|violinist|conductor|drummer|band|opera)\b/i],
+  ['screen', /\b(actor|actress|film|director|comedian|television|presenter|screenwriter|animator|filmmaker)\b/i],
+  ['sport', /\b(footballer|player|athlete|boxer|tennis|cricketer|racing|driver|golfer|swimmer|basketball|baseball|wrestler|cyclist|skier|sprinter|chess|olympic|mountaineer)\b/i],
+  ['science', /\b(physicist|chemist|scientist|mathematician|biologist|astronomer|inventor|engineer|physician|economist|psychologist|naturalist|geologist|astronaut|cosmonaut|computer)\b/i],
+  ['writing', /\b(writer|novelist|poet|author|playwright|journalist|philosopher|historian|essayist)\b/i],
+  ['art', /\b(painter|sculptor|artist|architect|photographer|designer|illustrator|cartoonist|fashion)\b/i],
+  ['business', /\b(businessman|businesswoman|entrepreneur|industrialist|founder|banker|investor|inventor)\b/i],
+  ['faith', /\b(priest|bishop|cardinal|theologian|rabbi|imam|saint|nun|monk|preacher|missionary)\b/i],
+  ['military', /\b(general|admiral|soldier|military|officer|commander)\b/i],
+  ['exploration', /\b(explorer|aviator|navigator|pilot)\b/i],
+];
+const fieldOf = d => (FIELDS.find(([, re]) => re.test(d || '')) || ['other'])[0];
+// small seeded random (mulberry32), so a page's picks stay put between visits but differ between events
+function seeded(str) { let h = 1779033703; for (const c of String(str)) h = Math.imul(h ^ c.charCodeAt(0), 3432918353), h = (h << 13) | (h >>> 19);
+  return () => { h |= 0; h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // one birth year, end to end, with timings (admin diagnostic; saves nothing unless asked)
 async function testYear(y, store, save) {
@@ -196,4 +235,4 @@ async function testYear(y, store, save) {
 }
 
 function getStatus() { return { ...status }; }
-module.exports = { contemporariesFor, buildCatalog, resumeIfNeeded, testYear, getStatus, _test: { catName, yearOf, pick, KEY } };
+module.exports = { contemporariesFor, buildCatalog, resumeIfNeeded, testYear, getStatus, _test: { catName, yearOf, pick, KEY, fieldOf, seeded } };
