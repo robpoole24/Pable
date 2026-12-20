@@ -10,6 +10,7 @@ const { getCurated } = require('./curation');
 const sources = require('./sources');
 const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
+const iapapers = require('./iapapers');
 const contemporaries = require('./contemporaries');
 const words = require('./words');
 const newsreels = require('./newsreels');
@@ -426,6 +427,16 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       // the nightly build starts these early so they overlap with everything else (see buildAndCacheAllGoodies)
       goodies.newspapers = await (opts.newspapers || newspapers.newspapersFor(newspaperArgs(ev), { max: 10 }));
     } catch (e) { sources.note('newspapers', e.message); goodies.newspapers = []; }
+  }
+  // Internet Archive papers: the years after the Library of Congress stops (1964 on), and gaps before that
+  if (year >= 1900 && (goodies.newspapers || []).length < 3) {
+    try {
+      const more = await iapapers.iaPapersFor(newspaperArgs(ev), { max: 6 });
+      if (more.length) {
+        goodies.newspapers = [...(goodies.newspapers || []), ...more].slice(0, 12);
+        await newspapers.warmImages(more);
+      }
+    } catch (e) { sources.note('iapapers', e.message); }
   }
 
   // ── Who else was alive that day — read from the people catalog in Redis (no outside calls) ──
@@ -1119,6 +1130,18 @@ app.get('/api/newspapers/test', requireAdmin, async (req, res) => {
       people: String(q.people || '').split('|').filter(Boolean)
     }, { max: 5, debug });
     res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, place: p.place, date: p.date, marks: p.hl.length, pages: (p.pages || []).length, textChars: (p.article || '').length, textStart: (p.article || '').slice(0, 300), url: p.url })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Admin test: Internet Archive papers for an event, e.g. ?title=Apollo_11&year=1969&month=7&day=20&people=Neil%20Armstrong|Buzz%20Aldrin
+app.get('/api/iapapers/test', requireAdmin, async (req, res) => {
+  try {
+    const debug = [], q = req.query;
+    const papers = await iapapers.iaPapersFor({
+      year: +q.year, month: +q.month, day: +q.day, title: q.title || '', text: q.text || String(q.title || '').replace(/_/g, ' '),
+      people: String(q.people || '').split('|').filter(Boolean)
+    }, { max: 6, debug });
+    res.json({ count: papers.length, debug, papers: papers.map(p => ({ paper: p.paper, date: p.date, marks: p.hl.length, pages: p.pages.length, textStart: (p.article || '').slice(0, 300), picture: `${p.pageImg}_w1200.jpg`, url: p.url })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

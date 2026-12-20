@@ -240,10 +240,12 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto'), os
 const IMG_DIR = path.join(os.tmpdir(), 'pable-np-img');
 try { fs.mkdirSync(IMG_DIR, { recursive: true }); } catch (_) {}
 const IMG_OK = /^https:\/\/tile\.loc\.gov\/image-services\/iiif\/service:ndnp:[\w:.-]+\/(full|pct:[\d.,]+)\/(!\d+,\d+|pct:[\d.]+|\d+,)\/0\/default\.jpg$/;
+// Internet Archive page pictures (see iapapers.js), at the two widths the page asks for
+const IA_IMG_OK = /^https:\/\/archive\.org\/download\/[\w.-]+\/page\/n\d+_w(1200|2400)\.jpg$/;
 const imgFile = u => path.join(IMG_DIR, crypto.createHash('sha1').update(u).digest('hex') + '.jpg');
 const imgBusy = new Map();
 async function cachedImage(u) {
-  if (!IMG_OK.test(u)) return null;
+  if (!IMG_OK.test(u) && !IA_IMG_OK.test(u)) return null;
   const f = imgFile(u);
   try { return fs.readFileSync(f); } catch (_) {}
   if (imgBusy.has(u)) return imgBusy.get(u);
@@ -260,6 +262,7 @@ async function cachedImage(u) {
 }
 // The sizes the page asks for (kept in step with newsImg() in public/app.js)
 function npImageUrls(p) {
+  if (p.pageImg) return [`${p.pageImg}_w1200.jpg`];
   if (!p.iiif) return [];
   const out = [`${p.iiif}/full/!1200,1800/0/default.jpg`];
   if (p.region) { const r = p.region; out.unshift(`${p.iiif}/pct:${r.x.toFixed(2)},${r.y.toFixed(2)},${r.w.toFixed(2)},${r.h.toFixed(2)}/!1400,1400/0/default.jpg`); }
@@ -336,4 +339,4 @@ async function ping() {
   return out;
 }
 
-module.exports = { newspapersFor, ping, cachedImage, _test: { analyze, queryTerms, dateRange, paperName, windowDays, articleFromAlto, altoUrl } };
+module.exports = { newspapersFor, ping, cachedImage, warmImages, _test: { analyze, queryTerms, dateRange, paperName, windowDays, articleFromAlto, altoUrl } };
