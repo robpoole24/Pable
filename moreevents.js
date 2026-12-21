@@ -30,8 +30,9 @@ async function articleText(title) {
 }
 // Does the article give this date? "July 22, 1991", "22 July 1991", "August 15–18, 1969"
 function givesDate(text, year, month, day) {
-  const M = MONTHS[month - 1], range = '(?:\\s*[–-]\\s*\\d{1,2})?';
-  return new RegExp(`\\b${M} ${day}${range},? ${year}\\b|\\b${day}${range} ${M},? ${year}\\b`).test(text);
+  // any kind of space (Wikipedia often puts a non-breaking one between month and day), "15–18" or "15 to 18", "22nd"
+  const M = MONTHS[month - 1], d = `${day}(?:st|nd|rd|th)?`, range = '(?:\\s*(?:[–—-]|to|and)\\s*\\d{1,2}(?:st|nd|rd|th)?)?', sp = '[\\s\\u00a0\\u202f]+';
+  return new RegExp(`\\b${M}${sp}${d}${range},?${sp}${year}\\b|\\b${d}${range}${sp}${M},?${sp}${year}\\b`).test(text);
 }
 const firstSentence = s => { const m = /^(.{40,260}?[.!?])(\s|$)/.exec(String(s || '').replace(/\s+/g, ' ').trim()); return m ? m[1] : String(s || '').slice(0, 220); };
 
