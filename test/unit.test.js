@@ -319,3 +319,25 @@ test('keyboard: the title screen, event cards and wax seal can be opened without
   assert.match(app, /class="event-card"[^>]*role="button"[^>]*tabindex="0"/);
   assert.match(app, /id="wax-seal"[^>]*role="button"[^>]*tabindex="0"/);
 });
+
+// ─── Never on Pable ────────────────────────────────────────────────────────
+test('never on Pable: Mein Kampf, Nazi speeches and propaganda are removed everywhere; histories of the era stay', () => {
+  const { isBlocked, scrub } = require('../blocked');
+  const t = title => isBlocked({ title });
+  for (const bad of ["Adolf Hitler's Mein Kampf - Complete Audio Book mp3", "Speeches from Hitler's Germany", 'Hitler Speech 1939 (English subtitles)',
+    'Goebbels speech: Total War', 'Die Deutsche Wochenschau Nr. 712', 'Triumph of the Will (1935) full film', 'Horst-Wessel-Lied',
+    'Waffen-SS march', 'Speech by Adolf Hitler at the Reichstag', 'Nazi propaganda film about the Eastern Front'])
+    assert.ok(t(bad), bad);
+  for (const ok of ['The Rise of Adolf Hitler | Documentary', 'Battle of the Bulge | Movietone Moment', 'How Nazi Propaganda Worked',
+    'Hitler orders the V-2 rocket', 'The Nuremberg Trials', 'World War II: The Fall of Berlin', 'Churchill speech: We shall fight on the beaches'])
+    assert.ok(!t(ok), ok);
+  const g = { youtubeVideos: [{ title: 'Hitler speech 1933' }, { title: 'The Battle of the Bulge' }],
+    archiveAudio: [{ title: "Adolf Hitler's Mein Kampf - Complete Audio Book mp3" }],
+    music: { videos: [{ title: 'Horst-Wessel-Lied (Nazi anthem)' }, { title: 'Glenn Miller - In the Mood' }] },
+    books: [{ title: 'Mein Kampf', author: 'Adolf Hitler' }, { title: 'The Rise and Fall of the Third Reich', author: 'William L. Shirer' }] };
+  scrub(g);
+  assert.deepEqual(g.youtubeVideos.map(v => v.title), ['The Battle of the Bulge']);
+  assert.equal(g.archiveAudio.length, 0);
+  assert.deepEqual(g.music.videos.map(v => v.title), ['Glenn Miller - In the Mood']);
+  assert.deepEqual(g.books.map(b => b.title), ['The Rise and Fall of the Third Reich']);
+});

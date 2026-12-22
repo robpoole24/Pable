@@ -2290,7 +2290,7 @@ function showAbout(pushHistory = true) {
       <div id="about-app" class="about-panel" style="display:none">
         <div class="app-about-section">
           <div class="app-about-logo">
-            <img src="pablemainlogo.png" alt="Pable" style="width:160px;height:auto"/>
+            <img src="pablemainlogo.png?v=2" alt="Pable" style="width:160px;height:auto"/>
           </div>
           <h2 class="app-about-title">Pable — The History App Full of Goodies</h2>
           <p class="app-about-body">Pable is a free, ad-free history app that presents each day's most historically significant events across all of human history — from ancient Rome to the Space Age — with an immersive set of primary sources, images, video, music, books, maps, and archival materials we call Pable's Goodies.</p>

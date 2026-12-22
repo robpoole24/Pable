@@ -11,6 +11,7 @@ const sources = require('./sources');
 const { impactScores } = require('./impact');
 const newspapers = require('./newspapers');
 const iapapers = require('./iapapers');
+const blocked = require('./blocked');
 const contemporaries = require('./contemporaries');
 const words = require('./words');
 const newsreels = require('./newsreels');
@@ -542,6 +543,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     } catch {}
   }
 
+  blocked.scrub(goodies);                 // never on Pable: Mein Kampf, Nazi speeches and propaganda (see blocked.js)
   goodies._ready = true;
   goodies._builtAt = new Date().toISOString();
   const sections = Object.keys(goodies).filter(k => !k.startsWith('_') && goodies[k]);
@@ -917,7 +919,7 @@ app.get('/api/goodies/:index', async (req, res) => {
     if (!redisReady()) return res.json({ _ready: false });
     if (redis) {
       const cached = await redis.get(goodieKey);
-      if (cached) return res.json(JSON.parse(cached));
+      if (cached) return res.json(blocked.scrub(JSON.parse(cached)));   // also for anything cached before the rule
     }
     res.json({ _ready: false }); // not built yet
   } catch (e) { res.status(500).json({ error: e.message }); }
