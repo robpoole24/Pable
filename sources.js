@@ -800,8 +800,40 @@ async function getText(url) {
   return r.text();
 }
 const xmlDecode = t => String(t || '').replace(/&#34;|&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// Before 1500 the American Numismatic Society's Roman and Byzantine departments are the richest source there is: an
+// event in or about the Roman world (Rome, a pope, an emperor, Constantinople) gets the coins struck around its year.
+function ansAncientDept(ctx) {
+  const y = ctx.year;
+  const hay = norm([ctx.text, ...(ctx.places || []), ...(ctx.countries || []), ...(ctx.eventNames || []), ...(ctx.peopleNames || [])].join(' '));
+  if (y >= -30 && y <= 491 && /\b(rom[ae]n?|romans|italy|italia|pope|papal|emperor|caesar|augustus|constantinople|byzantine|gaul|britannia|hispania|carthage|ravenna|milan|vandals?|goths?|huns?)\b/.test(hay)) return 'Roman';
+  if (y > 491 && y <= 1453 && /\b(byzantine|constantinople|eastern roman|roman empire|emperor of the romans|komnenos|palaiologos)\b/.test(hay)) return 'Byzantine';
+  return null;
+}
+async function ansAncient(ctx, dept) {
+  const y = ctx.year, coins = [], seen = new Set();
+  for (const span of [3, 10, 25]) {
+    if (coins.length >= 8) break;
+    const q = `year_num:[${y - span} TO ${y + span}] AND imagesavailable:true AND department_facet:"${dept}"`;
+    let xml = '';
+    try { xml = await getText(`${ANS_SEARCH}?q=${enc(q)}&format=atom`); } catch (_) { continue; }
+    for (const m of xml.matchAll(/<entry>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<id>([^<]+)<\/id>[\s\S]*?<\/entry>/g)) {
+      const title = xmlDecode(m[1]).trim(), id = m[2].trim();
+      const type = title.replace(/\.\s*[\d.]+$/, '').trim();
+      if (seen.has(type.toLowerCase()) || NOT_COIN.test(title) || /counterfeit|\bdie\b|medal|uncertain object/i.test(title)) continue;
+      seen.add(type.toLowerCase()); coins.push({ id, title: type });
+      if (coins.length >= 8) break;
+    }
+  }
+  return coins;
+}
 async function ansCoins(ctx) {
-  const y = ctx.year; if (!(y >= 1500)) return [];
+  const y = ctx.year;
+  if (y < 1500) {
+    const dept = ansAncientDept(ctx);
+    if (!dept) return [];
+    return ansPictures(await ansAncient(ctx, dept));
+  }
+  if (!(y >= 1500)) return [];
   const where = uniq([...(ctx.countries || []), ...(ctx.places || [])]).filter(p => p && p.split(' ').length <= 4).slice(0, 2);
   if (!where.length) return [];
   const coins = [], notes = [], seen = new Set();
@@ -833,6 +865,10 @@ async function ansCoins(ctx) {
   coins.length = 0;
   for (let i = 0; byMetal.some(g => i < g.length); i++) for (const g of byMetal) if (g[i]) coins.push(g[i]);
   const picks = [...coins.slice(0, 8), ...notes.slice(0, Math.max(6, 14 - Math.min(coins.length, 8)))].slice(0, 16);
+  return ansPictures(picks);
+}
+// Each ANS record's own XML gives its photo (the obverse, 350 px, public domain)
+async function ansPictures(picks) {
   const recs = await pool(picks, 4, async p => {
     const x = await getText(`https://numismatics.org/collection/${encodeURIComponent(p.id)}.xml`);
     const obv = /<mets:fileGrp USE="obverse">[\s\S]*?<mets:file USE="reference"[^>]*>\s*<mets:FLocat[^>]*xlink:href="([^"]+)"/.exec(x)
@@ -1263,4 +1299,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

@@ -198,6 +198,7 @@ function renderEventList() {
     // The list is shown oldest-first, but goodies are stored in the server's own order
     const evWithIdx = { ...todayEvents[i], _cacheIndex: todayEvents[i]._goodieIndex ?? i };
     card.addEventListener('click', () => openEvent(evWithIdx, true));
+    card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEvent(evWithIdx, true); } });   // keyboard and screen readers
   });
 }
 
@@ -220,7 +221,7 @@ function eventCardHTML(ev, i) {
   const extract = ev.fullSummary || ev.pages?.[0]?.extract || '';
   const thumb   = ev.pages?.[0]?.thumbnail?.source || '';
   return `
-    <div class="event-card" data-index="${i}">
+    <div class="event-card" data-index="${i}" role="button" tabindex="0" aria-label="${escH(`${year}: ${String(title).replace(/<[^>]+>/g, '')}`)}">
       ${thumb ? `<img class="event-card-thumb" src="${thumb}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
       <div class="event-card-inner">
         <div class="event-card-era">${eraLabel(year)}</div>
@@ -298,7 +299,7 @@ function openEvent(ev, pushHistory = true) {
             </div>
           </div>
           <div class="seal-wrapper">
-            <div id="wax-seal" class="seal-img-wrap">
+            <div id="wax-seal" class="seal-img-wrap" role="button" tabindex="0" aria-label="Break the seal and open the goodies">
               <img id="seal-img" src="wax_seal.png" alt="Wax Seal" class="seal-img"/>
             </div>
             <div class="seal-label" id="seal-label">Break the Seal · Open the Goodies</div>
@@ -335,6 +336,7 @@ function openEvent(ev, pushHistory = true) {
     history.back(); // triggers popstate → renders event list
   });
   document.getElementById('wax-seal').addEventListener('click', breakSeal);
+  document.getElementById('wax-seal').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); breakSeal(); } });
 }
 
 function breakSeal() {

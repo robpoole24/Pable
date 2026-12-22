@@ -302,3 +302,20 @@ test('New York Times: only articles that mention the event\'s own words', () => 
   assert.ok(mentions({ headline: { main: 'Nazis Ring Bastogne; Garrison Refuses to Yield' } }, w));
   assert.ok(!mentions({ headline: { main: "MacArthur's Next Step; In Luzon Invasion Our Forces Face Hazards" } }, w));
 });
+
+// ─── Found in the browser test, December 22 (afternoon) ────────────────────
+test('money: early events in the Roman world get Roman or Byzantine coins from the ANS', () => {
+  const { ansAncientDept } = require('../sources')._test;
+  assert.equal(ansAncientDept({ year: 401, text: 'Pope Innocent I succeeds Pope Anastasius I', places: [], eventNames: ['Pope Innocent I'], peopleNames: [] }), 'Roman');
+  assert.equal(ansAncientDept({ year: 1204, text: 'Crusaders sack Constantinople', places: [], eventNames: [], peopleNames: [] }), 'Byzantine');
+  assert.equal(ansAncientDept({ year: 880, text: 'Luoyang is captured by rebel leader Huang Chao', places: ['China'], eventNames: ['Luoyang'], peopleNames: [] }), null);
+});
+
+test('keyboard: the title screen, event cards and wax seal can be opened without a mouse', () => {
+  const fs = require('fs'), path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.match(html, /id="splash-enter"[^>]*role="button"[^>]*tabindex="0"/);
+  assert.match(app, /class="event-card"[^>]*role="button"[^>]*tabindex="0"/);
+  assert.match(app, /id="wax-seal"[^>]*role="button"[^>]*tabindex="0"/);
+});

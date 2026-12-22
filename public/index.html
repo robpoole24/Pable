@@ -16,22 +16,22 @@
   <meta name="description" content="Every day in history, with the newspapers, newsreels, videos, maps, money and people of the time." />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/icon-180.png" />
-  <link rel="stylesheet" href="style.css?v=8.9" />
+  <link rel="stylesheet" href="style.css?v=9.0" />
 </head>
 <body>
 
   <!-- Splash Screen -->
   <div id="splash">
     <img src="pablemainlogo.png" alt="Pable — The History App Full of Goodies" id="splash-logo" />
-    <div id="splash-enter" onclick="enterApp()">Enter ↓</div>
+    <div id="splash-enter" role="button" tabindex="0" onclick="enterApp()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();enterApp()}">Enter ↓</div>
   </div>
 
   <!-- Main App -->
   <div id="app" style="display:none"></div>
 
-  <script src="frontpage.js?v=8.9"></script>
-  <script src="readtools.js?v=8.9"></script>
-  <script src="app.js?v=8.9"></script>
+  <script src="frontpage.js?v=9.0"></script>
+  <script src="readtools.js?v=9.0"></script>
+  <script src="app.js?v=9.0"></script>
   <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));</script>
 </body>
 </html>

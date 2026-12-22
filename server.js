@@ -209,6 +209,11 @@ async function fetchFullArticle(title) {
   } catch { return null; }
 }
 
+// Voices & Recordings: things that turn up in an Archive audio search but are not recordings of or about the event —
+// whole audiobooks (one was Mein Kampf), game playthroughs, and songs or albums that only share a name
+const NOT_A_RECORDING = /\b(mein kampf|audio ?book|librivox|let'?s play|playthrough|gameplay|walkthrough|civ ?\d|civilization [ivx\d]|minecraft|hearts of iron|total war|remix|full album|\bep\b|single|mixtape|nightcore|8-?bit)\b/i;
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
 // ─── PRE-FETCH GOODIES SERVER-SIDE ────────────────────────────────────
 // This replaces all client-side API calls with one server-side pass at midnight
 // Arguments for the newspaper search, built the same way wherever it is used
@@ -298,11 +303,13 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
         ).catch(()=>({response:{docs:[]}}));
         for (const item of (data.response?.docs||[])) {
           if (audioItems.find(x=>x.identifier===item.identifier)) continue;
-          // Relevance: result title must share a word with the page title
-          const resultTitle = (item.title||'').toLowerCase();
-          const relevant = pageTitleWords.some(w => resultTitle.includes(w));
-          if (!relevant) continue;
+          // Relevance: the result's title has the event's whole name (or the person's whole name), not just one shared word
+          const resultTitle = String(item.title || '');
+          const whole = n => n && norm(resultTitle).includes(norm(n));
+          if (!whole(pageTitle.replace(/\s*\([^)]*\)$/, '')) && !whole(q)) continue;
+          if (NOT_A_RECORDING.test(resultTitle)) continue;
           const meta = await apiFetch(`https://archive.org/metadata/${item.identifier}`).catch(()=>({files:[]}));
+          if (meta.metadata?.['access-restricted-item'] || meta.is_dark) continue;     // locked on the Archive: it would not play
           const file = (meta.files||[]).find(f=>/\.mp3$/i.test(f.name));
           if (file) audioItems.push({ identifier:item.identifier, title:item.title,
             audioUrl:`https://archive.org/download/${item.identifier}/${encodeURIComponent(file.name)}` });
