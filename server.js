@@ -1206,6 +1206,20 @@ app.get('/api/calendar/check', requireAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Admin: what happened with YouTube for each event (default: today, Pacific), and how big the saved search library is
+// e.g. /api/youtube/log  or  /api/youtube/log?date=2026-12-21&empty=1 (only events that ended with no videos)
+app.get('/api/youtube/log', requireAdmin, async (req, res) => {
+  try {
+    const vf = require('./videofinds');
+    const day = String(req.query.date || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }));
+    let entries = await vf.readLog(day);
+    if (req.query.empty) entries = entries.filter(e => !e.final);
+    const searched = entries.reduce((n, e) => n + (Array.isArray(e.searches) ? e.searches.filter(x => !x.error).length : 0), 0);
+    res.json({ day, events: entries.length, searches: searched, skipped: entries.filter(e => /^skipped/.test(e.searches)).length,
+      library: await vf.stats(), youtube: (await sources.status()).youtube.unitsToday, entries });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // Admin: who else was alive on a date? (reads the people catalog)  e.g. ?year=1776&month=12&day=14
 app.get('/api/contemporaries/test', requireAdmin, async (req, res) => {
   try {

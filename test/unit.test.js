@@ -260,3 +260,12 @@ test('money: things in the coin categories that are not money are left out', () 
   assert.ok(!re.test('1FrancMonaco1978face'));
   assert.ok(!re.test('1978 dollar obv'));
 });
+
+test('saved search library: without a database it quietly finds nothing', async () => {
+  const saved = process.env.DATABASE_URL; delete process.env.DATABASE_URL;
+  try {
+    const vf = require('../videofinds');
+    assert.deepEqual(await vf.lookup(['Pan Am Flight 103']), []);
+    assert.equal(await vf.remember([{ id: 'x', title: 'y' }]), 0);
+  } finally { if (saved) process.env.DATABASE_URL = saved; }
+});

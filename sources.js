@@ -21,11 +21,12 @@
 'use strict';
 const films = require('./films');
 const videolibrary = require('./videolibrary');
+const videofinds = require('./videofinds');
 const fetch = require('node-fetch');
 
 const UA = 'PableHistoryApp/5.0 (educational; robpoole24@gmail.com)';
 let redis = null;
-function init(r) { redis = r; }
+function init(r) { redis = r; videofinds.setStore(r); }
 
 // ── Small helpers ────────────────────────────────────────────────────────
 const enc = encodeURIComponent;
@@ -641,7 +642,7 @@ async function ytStats(videoIds, channelIds) {
 async function ytSearch(q, ctx) {
   const k = `pable:yt:q2:${norm(q).slice(0, 150)}`;
   const hit = await rget(k);
-  if (hit) return hit;
+  if (hit) { videofinds.remember(hit, { query: q, event: ctx?.key || '' }).catch(() => {}); return hit; }   // older searches fill the library too
   const d = await yt('search', { part: 'snippet', q, type: 'video', videoEmbeddable: 'true', maxResults: 15,
     relevanceLanguage: 'en', safeSearch: 'strict' }, 100);
   const raw = (d.items || []).filter(it => it.id?.videoId);
@@ -650,6 +651,7 @@ async function ytSearch(q, ctx) {
     thumb: it.snippet?.thumbnails?.medium?.url || '', desc: decode(it.snippet?.description || '').slice(0, 200),
     subs: st.subs[it.snippet?.channelId] ?? null, views: st.views[it.id.videoId] ?? null }));
   await rset(k, items, (items.length ? TOPIC_DAYS : 7) * 86400);
+  await videofinds.remember(items, { query: q, event: ctx?.key || '' }).catch(() => {});   // every result, for next time
   return items;
 }
 const decode = (s) => String(s || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -665,33 +667,49 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     const funVideos = lead(picked.fun, fun);
     const period = lead(picked.cooking, matchedPeriod);
     let pending = false;
-    const add = (items) => {
+    // what happened, for the YouTube log: where videos came from and why others were dropped
+    const why = { notAbout: 0, shorts: 0, songOrTrailer: 0, smallChannel: 0, fewViews: 0, kept: 0 };
+    const add = (items, source = 'search') => {
+      let kept = 0;
       for (const v of items) {
         if (videos.length >= 70) break;
-        if (videos.some(x => x.id === v.id)) continue;
+        if (videos.some(x => x.id === v.id) || funVideos.some(x => x.id === v.id)) continue;
         const sc = nameScore(v.title + ' ' + (v.desc || ''), ctx);
-        if (sc < 6) continue;                                                   // must actually be about the event
-        if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) continue;     // one-minute clips
-        if (NOT_HISTORY_VIDEO.test(v.title)) continue;                          // songs named after the event, trailers
-        if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
-        if (v.views != null && v.views < minViews()) continue;                 // barely watched
-        const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null, rank: sc };
+        if (sc < 6) { why.notAbout++; continue; }                                                   // must actually be about the event
+        if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) { why.shorts++; continue; }     // one-minute clips
+        if (NOT_HISTORY_VIDEO.test(v.title)) { why.songOrTrailer++; continue; }                     // songs named after the event, trailers
+        if (v.subs != null && v.subs < minSubs()) { why.smallChannel++; continue; }               // unknown, tiny channels
+        if (v.views != null && v.views < minViews()) { why.fewViews++; continue; }                // barely watched
+        const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: source, subs: v.subs ?? null, views: v.views ?? null, rank: sc };
+        kept++; why.kept++;
         if (FUN_CHANNEL.test(v.channel || '')) { if (!funVideos.some(x => x.id === v.id)) funVideos.push(item); continue; }
         videos.push(item);
       }
+      return kept;
     };
+    const fromLists = videos.length;
+    const ENOUGH = parseInt(process.env.YT_ENOUGH || '8', 10);   // with this many good videos already, don't search
     // a broad page ("World War I"): search for this event, not the whole war
     const q1 = ctx.broad
       ? (ctx.specificNames?.length ? ctx.specificNames.slice(0, 2).map(n => `"${n}"`).join('|')
          : (ctx.specificWords?.length ? `"${ctx.eventNames[0]}" ${ctx.specificWords.slice(0, 2).join(' ')}` : ''))
       : ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
+    const person = ctx.peopleNames.find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
+    // 1. videos earlier searches found (free)
+    const names = ctx.broad ? (ctx.specificNames || []) : [...(ctx.specificNames || []), ...ctx.eventNames.slice(0, 3)];
+    let fromLibrary = 0;
+    try { fromLibrary = add(await videofinds.lookup([...names, ...(person ? [person] : [])]), 'saved'); } catch (_) {}
+    // 2. a YouTube search (100 units) only when the lists and the library haven't given enough
+    const searches = [];
     try {
-      if (q1) add(await ytSearch(q1, ctx));
-      const person = ctx.peopleNames.find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
-      if (videos.length < 6 && person) add(await ytSearch(`"${person}"`, ctx));
+      if (q1 && videos.length < ENOUGH) { const r = await ytSearch(q1, ctx); searches.push({ q: q1, found: r.length, kept: add(r) }); }
+      if (videos.length < 6 && person) { const q = `"${person}"`; const r = await ytSearch(q, ctx); searches.push({ q, found: r.length, kept: add(r) }); }
     } catch (e) {
       if (e instanceof QuotaError) pending = true; else note('youtube search', e.message);
+      searches.push({ q: q1, error: e.message });
     }
+    videofinds.log(pacificDate(), { event: ctx.key, year: ctx.year, fromLists, fromLibrary, curated: picked.videos.length + picked.fun.length,
+      searches: searches.length ? searches : (q1 ? `skipped: ${videos.length} already` : 'no search words'), dropped: why, final: videos.length, fun: funVideos.length, pending }).catch(() => {});
     videos.sort((a, b) => (b.rank || 0) - (a.rank || 0));               // specific at the front, general at the end
     videos.splice(50);
     funVideos.sort((a, b) => (b.rank || 0) - (a.rank || 0));
