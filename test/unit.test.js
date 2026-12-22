@@ -1,0 +1,262 @@
+// Pable's automated tests — the parts that decide what people see, run without the internet.
+// Run with:  npm test
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// ─── Which events make the day ─────────────────────────────────────────────
+test('event kinds: each kind of story is recognised', () => {
+  const { kindOf } = require('../eventkinds');
+  const k = (text, title = '', description = '') => kindOf({ text, pages: [{ title, description }] });
+  assert.equal(k('World War II: Battle of the Bulge begins', 'Battle_of_the_Bulge', 'German offensive'), 'war');
+  assert.equal(k('Jeffrey Dahmer is arrested in Milwaukee', 'Jeffrey_Dahmer', 'American serial killer'), 'crime');
+  assert.equal(k('Disneyland opens in Anaheim', 'Disneyland', 'Theme park in California'), 'openings');
+  assert.equal(k('The Hindenburg catches fire', 'Hindenburg_disaster', '1937 airship accident'), 'disaster');
+  assert.equal(k('Apollo 11 lands on the Moon', 'Apollo_11', 'First crewed Moon landing'), 'science');
+  assert.equal(k('The Green Bay Packers win the first Super Bowl', 'Super_Bowl_I', ''), 'sports');
+  assert.equal(k('Steamboat Willie premieres', 'Steamboat_Willie', '1928 animated short film'), 'culture');
+  assert.equal(k('Elizabeth II becomes the oldest British monarch', 'Elizabeth_II', 'Queen of the United Kingdom'), 'politics');
+  assert.equal(kindOf({ kind: 'crime', text: 'A treaty is signed' }), 'crime', 'a hand-picked kind wins');
+});
+
+test('event kinds: the first five on the page are all different kinds', () => {
+  const { diversifyTop } = require('../eventkinds');
+  const ev = (kind, n) => ({ kind, n });
+  const list = [ev('war', 1), ev('war', 2), ev('politics', 3), ev('war', 4), ev('crime', 5), ev('culture', 6), ev('science', 7), ev('war', 8)];
+  const out = diversifyTop(list, 5);
+  assert.deepEqual(out.slice(0, 5).map(e => e.kind), ['war', 'politics', 'crime', 'culture', 'science']);
+  assert.equal(out.length, list.length, 'nothing is lost');
+});
+
+test('main article: the specific event, not the planet or the whole war', () => {
+  const { withMainPage, warOf } = require('../mainpage');
+  const ev = withMainPage({
+    year: '1966', text: 'Astronomer Richard Walker discovers Epimetheus, a moon of Saturn.',
+    pages: [
+      { title: 'Saturn', description: 'Sixth planet from the Sun', extract: 'Saturn is the sixth planet from the Sun.' },
+      { title: 'Epimetheus_(moon)', description: 'Moon of Saturn', extract: 'Epimetheus is an inner satellite of Saturn, discovered in 1966.' }
+    ]
+  });
+  assert.equal(ev.pages[0].title, 'Epimetheus_(moon)');
+  assert.equal(typeof warOf, 'function');
+});
+
+test('impact: a whole war as the main article counts as backdrop, its start or end does not', () => {
+  const { kindFactor } = require('../impact')._test;
+  const ww1 = { title: 'World_War_I', description: 'Global war from 1914 to 1918' };
+  assert.equal(kindFactor(ww1, 'World War I: Serbian army recaptures Belgrade'), 0.45);
+  assert.equal(kindFactor(ww1, 'World War I: Germany declares war on Russia'), 1);
+  assert.equal(kindFactor({ title: 'Battle_of_Verdun', description: '1916 battle' }, ''), 1);
+  assert.ok(kindFactor({ title: 'Albania', description: 'Country in Southeastern Europe' }, '') < 1);
+});
+
+// ─── The hand-picked calendar ──────────────────────────────────────────────
+test('calendar: every entry is well formed', () => {
+  const cal = require('../data/event-calendar.json').events;
+  const { KINDS } = require('../eventkinds');
+  assert.ok(cal.length >= 40);
+  for (const c of cal) {
+    assert.match(c.date, /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, `${c.title}: date`);
+    assert.ok(Number.isInteger(c.year) && c.year > 0 && c.year <= new Date().getFullYear(), `${c.title}: year`);
+    assert.ok(c.title && c.text && c.text.length > 20, `${c.title}: title and text`);
+    assert.ok(KINDS.includes(c.kind), `${c.title}: kind ${c.kind}`);
+  }
+});
+
+test('calendar: the date check accepts the ways Wikipedia writes a date, and nothing else', () => {
+  const { givesDate } = require('../moreevents')._test;
+  assert.ok(givesDate('On July 22, 1991, Dahmer was arrested', 1991, 7, 22));
+  assert.ok(givesDate('on 31 August 1888 the body', 1888, 8, 31));
+  assert.ok(givesDate('held from August 15 to 18, 1969 at', 1969, 8, 15));
+  assert.ok(givesDate('held August 15–18, 1969', 1969, 8, 15));
+  assert.ok(givesDate('On July\u00a08, 1947, the', 1947, 7, 8), 'non-breaking space');
+  assert.ok(givesDate('June 22nd, 1938', 1938, 6, 22));
+  assert.ok(!givesDate('July 23, 1991', 1991, 7, 22), 'wrong day');
+  assert.ok(!givesDate('July 22, 1992', 1991, 7, 22), 'wrong year');
+  assert.ok(!givesDate('July 220, 1991', 1991, 7, 22));
+});
+
+// ─── Newspapers ────────────────────────────────────────────────────────────
+test('newspapers: search words always include a name, not just "battle" or "american"', () => {
+  const { queryTerms } = require('../newspapers')._test;
+  const qs = queryTerms({ title: 'Assassination of Abraham Lincoln', text: 'President Lincoln is shot', people: ['Abraham Lincoln'] });
+  assert.ok(qs.length >= 1);
+  for (const q of qs) assert.ok(q.includes('lincoln'), JSON.stringify(q));
+  assert.deepEqual(queryTerms({ title: 'Apollo 11', text: 'Neil Armstrong and Buzz Aldrin walk on the Moon', people: ['Neil Armstrong'] })[0], ['armstrong', 'apollo']);
+});
+
+test('newspapers: a story is found only where its words appear together', () => {
+  const { analyze } = require('../newspapers')._test;
+  const page = { width: 1000, height: 1000, searchTerms: { lincoln: [[100, 100, 50, 10], [120, 140, 50, 10]], assassinated: [[160, 120, 60, 10]] } };
+  const a = analyze(page, ['lincoln', 'assassination']);
+  assert.ok(a && a.hl.length === 3 && a.region.w > 0);
+  const apart = { width: 1000, height: 1000, searchTerms: { lincoln: [[50, 50, 50, 10]], assassinated: [[900, 900, 60, 10]] } };
+  assert.equal(analyze(apart, ['lincoln', 'assassination']), null);
+});
+
+test('Internet Archive papers: only issues whose name carries the date', () => {
+  const { namesDate, paperOf } = require('../iapapers')._test;
+  assert.ok(namesDate({ identifier: 'san-antonio-express-news-1977-12-31' }, '1977-12-31'));
+  assert.ok(namesDate({ identifier: 'SERIAL_5.2007.12.20', title: 'Bethel Citizen, December 20, 2007' }, '2007-12-20'));
+  assert.ok(namesDate({ identifier: 'express-20071221' }, '2007-12-21'));
+  assert.ok(!namesDate({ identifier: '1913-may-12-atlanta-journal', title: '1913 May 12 Atlanta Journal' }, '1013-05-12'), 'misdated upload');
+  assert.equal(paperOf({ title: 'Lompoc Record (1969-07-21)' }), 'Lompoc Record');
+  assert.equal(paperOf({ title: 'x', identifier: 'san-antonio-express-news-1977-12-31' }), 'San Antonio Express News');
+});
+
+test('Internet Archive papers: the page with the story is found and its words marked', () => {
+  const { parsePages, scorePage, articleText } = require('../iapapers')._test;
+  const w = (x, y, t) => `<WORD coords="${x},${y + 40},${x + 200},${y}">${t}</WORD>`;
+  const xml = `<OBJECT width="3400" height="5000"><PARAGRAPH><LINE>${w(100, 100, 'Weather')}</LINE></PARAGRAPH></OBJECT>`
+    + `<OBJECT width="3400" height="5000"><PARAGRAPH><LINE>${w(500, 800, 'ARMSTRONG')}${w(720, 800, 'WALKS')}${w(900, 800, 'ON')}</LINE>`
+    + `<LINE>${w(500, 860, 'the')}${w(720, 860, 'moon')}${w(900, 860, 'Apollo')}</LINE><LINE>${w(720, 920, 'Armstrong,')}</LINE></PARAGRAPH></OBJECT>`;
+  const pages = parsePages(xml);
+  assert.equal(pages.length, 2);
+  assert.equal(scorePage(pages[0], ['armstrong', 'apollo']), null);
+  const a = scorePage(pages[1], ['armstrong', 'apollo']);
+  assert.ok(a && a.hl.length >= 3);
+  assert.match(articleText(pages[1], a.region), /ARMSTRONG WALKS ON the moon Apollo/);
+});
+
+test('Internet Archive papers: the big national papers are left out, each issue checked once', async () => {
+  const Module = require('module'), orig = Module._load;
+  const asked = [];
+  Module._load = function (r, ...a) {
+    if (r === 'node-fetch') return async u => {
+      asked.push(u);
+      const body = u.includes('advancedsearch') ? { response: { docs: [
+        { identifier: 'nyt-1969-07-21', title: 'The New York Times - July 21, 1969', date: '1969-07-21T00:00:00Z' },
+        { identifier: 'lompoc-record-1969-07-21', title: 'Lompoc Record (1969-07-21)', date: '1969-07-21T00:00:00Z' }] } }
+        : u.includes('/metadata/') ? { files: [{ name: 'lompoc-record-1969-07-21_djvu.xml' }], metadata: {} }
+        : '<OBJECT width="100" height="100"></OBJECT>';
+      return { ok: true, status: 200, json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) };
+    };
+    return orig.call(this, r, ...a);
+  };
+  try {
+    delete require.cache[require.resolve('../iapapers')];
+    const { iaPapersFor } = require('../iapapers');
+    const debug = [];
+    await iaPapersFor({ year: 1969, month: 7, day: 20, title: 'Apollo 11', text: 'Armstrong walks on the Moon', people: ['Neil Armstrong'] }, { debug });
+    assert.ok(!asked.some(u => u.includes('nyt-1969')), 'NYT upload not opened');
+    assert.equal(asked.filter(u => u.includes('/metadata/lompoc')).length, 1);
+  } finally { Module._load = orig; delete require.cache[require.resolve('../iapapers')]; }
+});
+
+test('New York Times: pictures from both the old and new article formats', () => {
+  const { imageOf } = require('../nyt')._test;
+  assert.equal(imageOf({ multimedia: { thumbnail: { url: 'https://x/t.jpg' } } }), 'https://x/t.jpg');
+  assert.equal(imageOf({ multimedia: [{ subtype: 'thumbnail', url: 'images/a.jpg' }] }), 'https://www.nytimes.com/images/a.jpg');
+  assert.equal(imageOf({}), null);
+});
+
+// ─── Newsreels, films, maps ────────────────────────────────────────────────
+test('newsreels: the year is read from the film title', () => {
+  const { yearFromTitle } = require('../newsreels');
+  assert.equal(yearFromTitle('Coronation Of Queen Elizabeth II (1953)'), 1953);
+  assert.equal(yearFromTitle('SYND 15/12/41 PEARL HARBOR'), 1941);
+  assert.equal(yearFromTitle('Untitled reel'), null);
+});
+
+test('films: History Buffs breakdowns are matched to the film in the title', () => {
+  const { filmsFor, filmInTitle } = require('../films');
+  const films = filmsFor(1863, 'The American Civil War: Battle of Gettysburg');
+  assert.ok(Array.isArray(films));
+  if (films.length) assert.ok(filmInTitle(`History Buffs: ${films[0].title}`, films));
+  assert.equal(filmInTitle('Something unrelated entirely', films), null);
+});
+
+test('Then vs Now: older events look further back for maps', () => {
+  const { windowFor } = require('../historicmaps');
+  assert.ok(windowFor(1200).before > windowFor(1900).before);
+});
+
+// ─── Videos and money ──────────────────────────────────────────────────────
+test('video library: saved videos load, and hand-picked Civil War videos come back for 1862', () => {
+  const { library, curatedFor } = require('../videolibrary');
+  const lib = library();
+  assert.ok(lib.videos.length > 1000, `only ${lib.videos.length} videos`);
+  const c = curatedFor({ year: 1862, wars: ['American Civil War'], text: 'American Civil War: General Grant issues General Order No. 11' });
+  assert.ok(c.cooking.length >= 5, 'Tasting History Civil War episodes');
+  assert.ok(c.cooking.every(v => v.rank === 30));
+  const none = curatedFor({ year: 1700, wars: [], text: 'A treaty is signed' });
+  assert.equal(none.cooking.length + none.fun.length + none.videos.length, 0);
+});
+
+test('money: coin purses are not coins, banknotes in the art are money', () => {
+  const S = require('../sources')._test;
+  assert.equal(S.artCategory({ caption: 'Drie-muntenset · Europeana', source: 'Europeana' }), 'money');
+  assert.equal(S.artCategory({ caption: '1862 one dollar banknote', source: 'Europeana' }), 'money');
+  assert.notEqual(S.artCategory({ caption: 'Coin purse with beadwork', source: 'Met' }), 'money');
+  assert.notEqual(S.artCategory({ caption: 'Portrait of a banker counting coins', source: 'Met' }), 'money');
+});
+
+test('era check: videos about a different era are rejected', () => {
+  const { eraConflict } = require('../sources');
+  assert.equal(eraConflict('World War II: D-Day in colour', 1862), true);
+  assert.equal(eraConflict('Life in the 1860s', 1862), false);
+});
+
+// ─── Who else was alive ────────────────────────────────────────────────────
+test('who else was alive: the same seed gives the same picks, different seeds vary', () => {
+  const { seeded } = require('../contemporaries')._test;
+  const a = seeded('1862-12-17-x'), b = seeded('1862-12-17-x'), c = seeded('1862-12-17-y');
+  const run = r => [r(), r(), r()].join();
+  assert.equal(run(a), run(b));
+  assert.notEqual(run(seeded('1862-12-17-x')), run(c));
+});
+
+// ─── Found in the browser test, December 21 ────────────────────────────────
+test('main article: Apollo 8, not the launch site; Emma Goldman, not anarchism', () => {
+  const { withMainPage } = require('../mainpage');
+  const apollo = withMainPage({ year: 1968, text: 'Apollo program: Apollo 8 is launched from the Kennedy Space Center, placing its crew on a lunar trajectory.', pages: [
+    { title: 'Apollo_program', description: '1961–1972 American crewed lunar exploration program', extract: 'The Apollo program landed the first humans on the Moon in 1969.' },
+    { title: 'Apollo_8', description: 'First crewed space mission to orbit the Moon', extract: 'Apollo 8 was the first crewed spacecraft to reach the Moon.' },
+    { title: 'Kennedy_Space_Center', description: 'NASA launch facility in Florida', extract: 'Since 1968, KSC has been NASA\'s primary launch center.' },
+    { title: 'Moon', description: 'Natural satellite orbiting Earth', extract: 'The Moon is the only natural satellite of Earth.' }] });
+  assert.equal(apollo.pages[0].title, 'Apollo_8');
+  const goldman = withMainPage({ year: 1919, text: 'American anarchist Emma Goldman is deported to Russia.', pages: [
+    { title: 'Anarchism', description: 'Political philosophy and movement', extract: 'Anarchism is a political philosophy.' },
+    { title: 'Emma_Goldman', description: 'Russian-born anarchist (1869–1940)', extract: 'Emma Goldman was a Russian-born anarchist.' }] });
+  assert.equal(goldman.pages[0].title, 'Emma_Goldman');
+});
+
+test('event kinds: a conference opening is politics, not an opening like a park or bridge', () => {
+  const { kindOf } = require('../eventkinds');
+  assert.equal(kindOf({ text: 'The Geneva Conference on the Arab–Israeli conflict opens.', pages: [{ title: 'Geneva_Conference_(1973)', description: 'Peace conference' }] }), 'politics');
+  assert.equal(kindOf({ text: 'Disneyland opens in Anaheim', pages: [{ title: 'Disneyland', description: 'Theme park in California' }] }), 'openings');
+  assert.equal(kindOf({ text: 'A bomb explodes on board Pan Am Flight 103', pages: [{ title: 'Pan_Am_Flight_103', description: '1988 aircraft bombing over Scotland' }] }), 'crime');
+});
+
+test('more events: nothing already on Wikipedia\'s list is added twice, however the title is written', async () => {
+  const Module = require('module'), orig = Module._load;
+  const stub = { note() {}, _lib: {
+    getJSON: async u => { const t = decodeURIComponent(u.split(/summary\/|titles=/)[1]).replace(/_/g, ' '); return u.includes('summary') ? { title: t, type: 'standard', extract: t + ' was a thing that happened.' } : { query: { pages: [{ extract: '' }] } }; },
+    sparql: async q => q.includes('Q744913') ? [
+      { article: { value: 'https://en.wikipedia.org/wiki/Pan_Am_Flight_103' }, date: { value: '1988-12-21T00:00:00Z' }, links: { value: '60' } },
+      { article: { value: 'https://en.wikipedia.org/wiki/Martinair_Flight_495' }, date: { value: '1992-12-21T00:00:00Z' }, links: { value: '20' } }]
+      : q.includes('Q5916') ? [{ article: { value: 'https://en.wikipedia.org/wiki/Apollo_8' }, date: { value: '1968-12-21T00:00:00Z' }, links: { value: '80' } }] : [] } };
+  Module._load = function (r, ...a) { return /(^|\/)sources$/.test(r) ? stub : orig.call(this, r, ...a); };
+  try {
+    delete require.cache[require.resolve('../moreevents')];
+    const { moreEvents } = require('../moreevents');
+    const existing = [{ text: 'x', pages: [{ title: 'Apollo_program' }, { title: 'Apollo_8' }] }, { text: 'y', pages: [{ title: 'Pan_Am_Flight_103' }] }];
+    const added = await moreEvents(12, 21, existing);
+    assert.deepEqual(added.map(e => e.pages[0].title), ['Martinair Flight 495']);
+  } finally { Module._load = orig; delete require.cache[require.resolve('../moreevents')]; }
+});
+
+test('videos: songs and trailers named after the event are left out', () => {
+  const { NOT_HISTORY_VIDEO: re } = require('../sources')._test;
+  assert.ok(re.test("SKYND - 'John Wayne Gacy' (Official Video)"));
+  assert.ok(re.test('Some Band - Lizzie Borden (Lyric Video)'));
+  assert.ok(re.test('Conversations with a Killer | Official Trailer | Netflix'));
+  assert.ok(!re.test('John Wayne Gacy Jr: The Killer Clown'));
+  assert.ok(!re.test('The Truth About John Wayne Gacy: A Graveyard Under His House'));
+});
+
+test('money: things in the coin categories that are not money are left out', () => {
+  const { NOT_MONEY_THING: re } = require('../sources')._test;
+  assert.ok(re.test('Holter Monitor'));
+  assert.ok(!re.test('1FrancMonaco1978face'));
+  assert.ok(!re.test('1978 dollar obv'));
+});

@@ -21,7 +21,10 @@ const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u030
 const bare = t => String(t || '').replace(/_/g, ' ').replace(/\s*\([^)]*\)\s*$/, '').trim();       // "Epimetheus (moon)" → "Epimetheus"
 const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade))$/;
 const PERSON = /\b(born|astronomer|politician|statesman|actor|actress|singer|songwriter|rapper|musician|writer|author|novelist|poet|painter|sculptor|artist|architect|composer|conductor|philosopher|theologian|scientist|physicist|chemist|biologist|mathematician|engineer|inventor|explorer|aviator|astronaut|cosmonaut|businessman|businesswoman|entrepreneur|footballer|cricketer|boxer|wrestler|athlete|player|coach|activist|journalist|lawyer|judge|jurist|soldier|officer|general|admiral|commander|monk|nun|saint|pope|bishop|cardinal|king|queen|emperor|empress|prince|princess|duke|duchess|sultan|tsar|pharaoh|president|prime minister|chancellor|governor|senator|diplomat|spy|criminal|murderer|outlaw)\b/i;
-const PLACE_ORG = /\b(country|sovereign state|state of|province|capital|city|town|village|municipality|island|river|mountain|region|territory|county|district|company|corporation|airline|agency|institute|university|college|school|organi[sz]ation|political party|newspaper|band|army|navy|air force|military|team|club)\b/i;
+const PLACE_ORG = /\b(country|sovereign state|state of|province|capital|city|town|village|municipality|island|river|mountain|region|territory|county|district|company|corporation|airline|agency|institute|university|college|school|organi[sz]ation|political party|newspaper|band|army|navy|air force|military|team|club|facility|launch site|spaceport|base|center|centre|station|airport|harbou?r|port|museum|building|stadium|arena|venue|park)\b/i;
+// An idea, a field or a kind of thing ("Anarchism", "Jazz"): the backdrop. When one comes first, the person or thing
+// the sentence is about goes first instead, even a person ("Emma Goldman is deported" is her story, not anarchism's).
+const CONCEPT = /\b(philosophy|ideology|political movement|social movement|movement|religion|faith|field of|branch of|academic discipline|concept|theory|genre|art style|language|ethnic group|profession|occupation|type of|form of|sport played)\b/i;
 const EVENT_WORD = /\b(battle|siege|war|treaty|massacre|disaster|incident|expedition|eclipse|election|revolution|invasion|crisis|earthquake|flood|uprising|rebellion|coup|attack|bombing|crash|famine|conference|declaration|campaign|flight|launch|mission|explosion|fire|strike|trial|assassination|coronation|armistice|landing|landings|raid|offensive|operation|discovery|sinking|shipwreck|riot|protest|act|accident)\b/i;
 
 const isPerson = p => PERSON.test(p.description || '') || /^[^.(]{2,80}\((born|b\.|c\.\s?\d|\d{1,2} \w+ \d{3,4}|\w+ \d{1,2}, \d{3,4}|\d{3,4}\s*[–-])/.test(p.extract || '');
@@ -49,6 +52,11 @@ function withMainPage(ev) {
   const text = String(ev.text || '').replace(/\[\[.*?\]\]/g, '').replace(/^[^:]{3,60}:\s+/, '');   // "World War I: …" → the sentence
   const scored = pages.map((p, i) => ({ p, i, s: isPerson(p) ? -99 : pageScore(p, ev, text, pages) }));
   const first = scored[0];
+  const named = p => { const t = norm(bare(p.title)); return t.length > 2 && (' ' + norm(text) + ' ').includes(' ' + t + ' '); };
+  if (CONCEPT.test(first.p.description || '') && !named(first.p)) {
+    const subject = scored.slice(1).find(x => named(x.p) && !PLACE_ORG.test(x.p.description || ''));
+    if (subject) return { ...ev, pages: [subject.p, ...pages.filter((_, i) => i !== subject.i)], mainPageMovedFrom: bare(first.p.title) };
+  }
   const best = scored.slice(1).filter(x => x.s >= 3 && !PLACE_ORG.test(x.p.description || '')).sort((a, b) => b.s - a.s)[0];
   if (!best || best.s < first.s + 2) return ev;
   return { ...ev, pages: [best.p, ...pages.filter((_, i) => i !== best.i)], mainPageMovedFrom: bare(first.p.title) };

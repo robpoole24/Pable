@@ -877,10 +877,14 @@ function requireAdmin(req, res, next) {
 
 // ─── Routes ───────────────────────────────────────────────────────────
 
+// node-redis queues commands while it is disconnected and never answers them, so check first
+const redisReady = () => !!(redis && redis.isReady);
+
 app.get('/api/events/today', async (req, res) => {
   try {
     const today    = getTodayPacific();
     const cacheKey = `pable:events:${CACHE_VERSION}:${today}`;
+    if (!redisReady()) return res.status(503).json({ error: 'Pable is starting up — try again in a minute.' });
     if (redis) {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
@@ -903,6 +907,7 @@ app.get('/api/goodies/:index', async (req, res) => {
   const idx       = parseInt(req.params.index);
   const goodieKey = `pable:goodies:${CACHE_VERSION}:${today}:${idx}`;
   try {
+    if (!redisReady()) return res.json({ _ready: false });
     if (redis) {
       const cached = await redis.get(goodieKey);
       if (cached) return res.json(JSON.parse(cached));
@@ -1253,6 +1258,19 @@ app.get('/api/historicmaps/test', requireAdmin, async (req, res) => {
 // Admin: how fast does the Library of Congress answer THIS server?
 app.get('/api/newspapers/ping', requireAdmin, async (req, res) => {
   try { res.json(await newspapers.ping()); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Digital Asset Links: lets the Android app (a Trusted Web Activity) show Pable full screen, without a browser bar.
+// Set ANDROID_PACKAGE (e.g. com.altruisticapps.pable) and PLAY_SHA256 (the app signing key's SHA-256 fingerprint
+// from Play Console → Setup → App signing; several can be separated by commas) in Railway.
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const pkg = (process.env.ANDROID_PACKAGE || '').trim();
+  const prints = String(process.env.PLAY_SHA256 || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.json(pkg && prints.length ? [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: prints }
+  }] : []);
 });
 
 app.all('/api/*', (req, res) => res.status(404).json({ error: 'not found' }));

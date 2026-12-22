@@ -101,16 +101,18 @@ async function wikidataEvents(month, day, { minLinks = 15, debug = null } = {}) 
 // ── Public ───────────────────────────────────────────────────────────────
 // existing: Wikipedia's own day list, so the same article isn't added twice
 async function moreEvents(month, day, existing = [], { debug = null } = {}) {
-  const have = new Set(existing.flatMap(ev => (ev.pages || []).slice(0, 2).map(p => p?.title)).filter(Boolean));
+  // compare titles the same way however they are written ("Pan_Am_Flight_103" = "Pan Am Flight 103"), across all of each event's links
+  const key = t => { try { t = decodeURIComponent(t); } catch (_) {} return String(t || '').replace(/_/g, ' ').trim().toLowerCase(); };
+  const have = new Set(existing.flatMap(ev => (ev.pages || []).map(p => key(p?.title))).filter(Boolean));
   const [cal, wd] = await Promise.all([
     calendarEvents(month, day, { debug }).catch(e => { debug?.push(`calendar: ${e.message}`); return []; }),
     wikidataEvents(month, day, { debug }).catch(e => { debug?.push(`wikidata: ${e.message}`); return []; })
   ]);
   const out = [];
   for (const ev of [...cal, ...wd]) {
-    const t = ev.pages[0].title;
+    const t = key(ev.pages[0].title);
     if (have.has(t)) {                       // already on Wikipedia's list: mark that one as hand-picked instead
-      const same = existing.find(x => x.pages?.[0]?.title === t);
+      const same = existing.find(x => (x.pages || []).some(p => key(p?.title) === t));
       if (same && ev.pick) Object.assign(same, { pick: true, kind: ev.kind, archive: ev.archive });
       continue;
     }

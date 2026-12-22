@@ -672,6 +672,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
         const sc = nameScore(v.title + ' ' + (v.desc || ''), ctx);
         if (sc < 6) continue;                                                   // must actually be about the event
         if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) continue;     // one-minute clips
+        if (NOT_HISTORY_VIDEO.test(v.title)) continue;                          // songs named after the event, trailers
         if (v.subs != null && v.subs < minSubs()) continue;                    // unknown, tiny channels
         if (v.views != null && v.views < minViews()) continue;                 // barely watched
         const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: 'search', subs: v.subs ?? null, views: v.views ?? null, rank: sc };
@@ -718,6 +719,10 @@ const isCoin = o => COIN_WORDS.test(`${o.objectName} ${o.classification} ${o.tit
 
 // Wikimedia Commons sorts coins by year ("Category:1862 coins", "Category:1862 coins of the United States"):
 // for events that name no ruler, the coins struck that year, the event's own country first
+// A YouTube result that is a song, a music video or a trailer named after the event, not a history video about it
+const NOT_HISTORY_VIDEO = /\b(official (music )?video|official audio|official visuali[sz]er|lyric video|lyrics?\)|\(lyrics|music video|official trailer|teaser trailer|\(audio\)|full album|remix|ft\.|feat\.)/i;
+// Files that turn up in Commons' year-of-coins categories but are not money
+const NOT_MONEY_THING = /\b(monitor|device|medical|machine|camera|computer|telephone|radio|clock|watch|vehicle|car|truck|bus|train|aircraft|building|house|logo|map|poster|book|stamp|medal|badge|pin|token dispenser|vending)\b/i;
 async function commonsYearCoins(ctx) {
   const y = ctx.year; if (!(y >= 1500 && y <= 2000)) return [];
   const where = uniq([...(ctx.countries || []), ...(ctx.places || [])]).slice(0, 3);
@@ -729,7 +734,7 @@ async function commonsYearCoins(ctx) {
       const ii = pg.imageinfo?.[0];
       if (!ii?.thumburl || /\.(svg|pdf|tiff?)$/i.test(ii.url || '')) continue;
       const t = String(pg.title || '').replace(/^File:/, '').replace(/\.\w+$/, '').replace(/_/g, ' ');
-      if (NOT_COIN.test(t) || /\b(stamp|medal)\b/i.test(t)) continue;
+      if (NOT_COIN.test(t) || NOT_MONEY_THING.test(t)) continue;
       const here = own || wanted.some(w => norm(t).includes(w) || (DEMONYMS[w] || []).some(d => norm(t).includes(d)));
       out.push({ url: ii.thumburl, caption: t.slice(0, 110), source: 'Wikimedia Commons', link: ii.descriptionurl || null, kind: 'coin', here });
     }
@@ -1223,4 +1228,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
