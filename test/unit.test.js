@@ -269,3 +269,36 @@ test('saved search library: without a database it quietly finds nothing', async 
     assert.equal(await vf.remember([{ id: 'x', title: 'y' }]), 0);
   } finally { if (saved) process.env.DATABASE_URL = saved; }
 });
+
+// ─── Found in the live check, December 22 ──────────────────────────────────
+test('main article: the V-2 rocket, not Hitler; Vespasian, not the year AD 69', () => {
+  const { withMainPage } = require('../mainpage');
+  const v2 = withMainPage({ year: 1942, text: 'World War II: Adolf Hitler signs the order to develop the V-2 rocket as a weapon.', pages: [
+    { title: 'Adolf_Hitler', description: 'Dictator of Germany from 1933 to 1945', extract: 'Adolf Hitler was an Austrian-born German politician.' },
+    { title: 'V-2_rocket', description: 'German long-range ballistic missile', extract: 'The V-2 was the world\'s first long-range guided ballistic missile.' }] });
+  assert.equal(v2.pages[0].title, 'V-2_rocket');
+  const ad69 = withMainPage({ year: 69, text: 'Vespasian is proclaimed Emperor of Rome; his predecessor, Vitellius, attempts to abdicate.', pages: [
+    { title: 'AD_69', description: 'Calendar year', extract: 'AD 69 was a common year.' },
+    { title: 'Vespasian', description: 'Roman emperor from AD 69 to 79', extract: 'Vespasian was Roman emperor from 69 to 79.' }] });
+  assert.equal(ad69.pages[0].title, 'Vespasian');
+  const gacy = withMainPage({ year: 1978, text: 'Police arrest John Wayne Gacy at his home near Chicago.', pages: [
+    { title: 'John_Wayne_Gacy', description: 'American serial killer (1942–1994)', extract: 'John Wayne Gacy was an American serial killer.' },
+    { title: 'Chicago', description: 'City in Illinois, United States', extract: 'Chicago is a city.' }] });
+  assert.equal(gacy.pages[0].title, 'John_Wayne_Gacy', 'a person who is the story stays first');
+});
+
+test('event kinds: fires, violence and armies taking a city', () => {
+  const { kindOf } = require('../eventkinds');
+  assert.equal(kindOf({ text: 'The Library of Congress in Washington, D.C., burns.', pages: [{ title: 'Library_of_Congress', description: 'US Congress research library' }] }), 'disaster');
+  assert.equal(kindOf({ text: 'ZANU and ZAPU reach an agreement that ends the violence in the Matabeleland region known as the Gukurahundi.', pages: [{ title: 'Gukurahundi', description: 'Civil conflict and genocide in Zimbabwe (1982–87)' }] }), 'war');
+  assert.equal(kindOf({ text: 'The forces of the Catholic Monarchs, Ferdinand and Isabella, take control of Almería.', pages: [{ title: 'Catholic_Monarchs_of_Spain' }] }), 'war');
+});
+
+test('New York Times: only articles that mention the event\'s own words', () => {
+  const { keyWords, mentions } = require('../nyt')._test;
+  const w = keyWords('World War II: Battle of the Bulge: German troops demand the surrender of United States troops at Bastogne, Belgium, prompting the famous one word reply by Brigadier General Anthony McAuliffe: "Nuts!"', ['Battle of the Bulge']);
+  assert.ok(w.includes('bastogne') && w.includes('mcauliffe'));
+  assert.ok(!w.includes('anthony') && !w.includes('general') && !w.includes('united'));
+  assert.ok(mentions({ headline: { main: 'Nazis Ring Bastogne; Garrison Refuses to Yield' } }, w));
+  assert.ok(!mentions({ headline: { main: "MacArthur's Next Step; In Luzon Invasion Our Forces Face Hazards" } }, w));
+});

@@ -512,7 +512,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
   try {
     const { mm, dd } = getMonthDayPacific();
     const names = [pageTitle, ...(ctx.specificNames || [])];
-    goodies.nyt = await nyt.nytFor({ year, month: +mm, day: +dd, names }, { cache: redis, max: 8 });
+    goodies.nyt = await nyt.nytFor({ year, month: +mm, day: +dd, names, text: ev.text || '' }, { cache: redis, max: 8 });
   } catch (e) { sources.note('nyt', e.message); }
 
   // ── Guardian ───────────────────────────────────────────────────────

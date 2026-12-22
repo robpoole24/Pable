@@ -44,8 +44,9 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
     console.log(`${String(i + 1).padStart(2)}  ${String(e.year).padStart(4)}  ${(e.kind || '?').padEnd(10)}  ${counts.map(n => String(n || '·').padStart(8)).join('')}  ${title}${e.pick ? '  ★' : ''}`);
     const y = parseInt(e.year) || 0;
     if (!count(g.youtubeVideos)) problems.push(`#${i + 1} ${title}: no videos`);
-    if (y >= 1770 && y <= 1977 && !count(g.newspapers)) problems.push(`#${i + 1} ${title} (${y}): no newspapers`);
-    if (y >= 1910 && y <= 1985 && !count(g.newsreels)) problems.push(`#${i + 1} ${title} (${y}): no newsreels`);
+    // the years each source covers well (the Library of Congress from the 1830s, the Archive to 1977; newsreels to 1979)
+    if (y >= 1836 && y <= 1977 && !count(g.newspapers)) problems.push(`#${i + 1} ${title} (${y}): no newspapers`);
+    if (y >= 1910 && y <= 1979 && !count(g.newsreels)) problems.push(`#${i + 1} ${title} (${y}): no newsreels`);
     const filled = counts.filter(Boolean).length;
     if (filled < 4) problems.push(`#${i + 1} ${title}: only ${filled} sections have anything`);
   }

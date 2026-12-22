@@ -34,29 +34,67 @@ function imageOf(doc) {
   return null;
 }
 
-/* { year, month, day, names:[…] } → [{ headline, url, date, summary, thumbnail }] */
-async function nytFor({ year, month, day, names = [] }, { cache = null, max = 8 } = {}) {
+// The event's own distinctive words, from its sentence: names of places and people ("Bastogne", "McAuliffe"),
+// not words that fit any day ("World", "War", "German", "United States")
+const COMMON = new Set(('world war united states american british german french russian soviet japanese italian army navy forces troops ' +
+  'general president king queen emperor government city state national first second third great new north south east west ' +
+  'january february march april may june july august september october november december the during after before ' +
+  'battle siege treaty brigadier colonel captain lieutenant sergeant admiral police court ' +
+  'john james william george charles thomas henry robert anthony david michael richard joseph edward frank paul peter mary elizabeth anne margaret').split(' '));
+function keyWords(text, names = []) {
+  const out = [];
+  const body = String(text || '').replace(/^[^:]{3,60}:\s+/, '');
+  for (const m of body.matchAll(/\b([A-Z][a-zA-Z\u00C0-\u017F'-]{3,})\b/g)) {
+    const w = m[1].toLowerCase().replace(/'s$/, '');
+    if (m.index === 0 || COMMON.has(w) || out.includes(w)) continue;
+    out.push(w);
+  }
+  for (const n of names) for (const w of clean(n).toLowerCase().split(/[^a-z\u00C0-\u017F]+/)) if (w.length >= 5 && !COMMON.has(w) && !out.includes(w)) out.push(w);
+  return out;
+}
+// Does a Times article mention the event's own words?
+const mentions = (doc, words) => { const t = `${doc.headline?.main || ''} ${doc.abstract || ''} ${doc.snippet || ''} ${doc.lead_paragraph || ''}`.toLowerCase(); return words.some(w => t.includes(w)); };
+
+/* { year, month, day, names:[…], text } → [{ headline, url, date, summary, thumbnail }]
+   Searches the article title first, then the sentence's most specific name ("Bastogne" — the papers of December 1944
+   did not yet say "Battle of the Bulge"), and keeps only articles that mention the event's own words. */
+async function nytFor({ year, month, day, names = [], text = '' }, { cache = null, max = 8 } = {}) {
   const key = (process.env.NYT_API_KEY || '').trim();
   if (!key || !(year >= 1851)) return [];
-  const q = names.map(clean).filter(Boolean)[0];
-  if (!q) return [];
+  const words = keyWords(text, names);
+  const title = clean(names[0] || '').toLowerCase();
+  const queries = [...new Set([clean(names[0] || ''), words.find(w => w.length >= 5 && !title.includes(w)) || ''].filter(Boolean))];
+  if (!queries.length) return [];
   const when = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
   // news then took days to travel: older events get a longer window after the day
   const after = year < 1900 ? 21 : 10;
   const begin = ymd(new Date(+when - 86400000)), end = ymd(new Date(+when + after * 86400000));
-  const ck = `pable:nyt:v1:${q.toLowerCase()}|${begin}|${end}`;
-  if (cache) { try { const hit = await cache.get(ck); if (hit) return JSON.parse(hit); } catch (_) {} }
-  const url = `https://api.nytimes.com/svc/search/v2/articlesearch.json?q=${encodeURIComponent(`"${q}"`)}&begin_date=${begin}&end_date=${end}&sort=relevance&api-key=${key}`;
-  const r = await spaced(() => fetch(url, { timeout: 25000, headers: { Accept: 'application/json' } }));
-  if (r.status === 429) throw new Error('NYT rate limit — try again later');
-  if (!r.ok) throw new Error(`NYT HTTP ${r.status}`);
-  const d = await r.json();
-  const out = (d.response?.docs || []).filter(x => x.web_url && (x.headline?.main || x.abstract)).slice(0, max).map(x => ({
-    headline: x.headline?.main || x.abstract, url: x.web_url, date: String(x.pub_date || '').slice(0, 10),
-    summary: x.abstract || x.snippet || x.lead_paragraph || '', thumbnail: imageOf(x), section: x.section_name || null,
-  }));
-  if (cache) { try { await cache.setEx(ck, 180 * 86400, JSON.stringify(out)); } catch (_) {} }
+  const out = [];
+  for (const q of queries) {
+    if (out.length >= max) break;
+    const ck = `pable:nyt:v2:${q.toLowerCase()}|${begin}|${end}`;
+    let docs = null;
+    if (cache) { try { const hit = await cache.get(ck); if (hit) docs = JSON.parse(hit); } catch (_) {} }
+    if (!docs) {
+      const url = `https://api.nytimes.com/svc/search/v2/articlesearch.json?q=${encodeURIComponent(`"${q}"`)}&begin_date=${begin}&end_date=${end}&sort=relevance&api-key=${key}`;
+      const r = await spaced(() => fetch(url, { timeout: 25000, headers: { Accept: 'application/json' } }));
+      if (r.status === 429) throw new Error('NYT rate limit — try again later');
+      if (!r.ok) throw new Error(`NYT HTTP ${r.status}`);
+      const d = await r.json();
+      docs = (d.response?.docs || []).filter(x => x.web_url && (x.headline?.main || x.abstract)).map(x => ({
+        headline: x.headline?.main || x.abstract, url: x.web_url, date: String(x.pub_date || '').slice(0, 10),
+        summary: x.abstract || x.snippet || x.lead_paragraph || '', thumbnail: imageOf(x), section: x.section_name || null,
+        _text: `${x.headline?.main || ''} ${x.abstract || ''} ${x.snippet || ''} ${x.lead_paragraph || ''}`.slice(0, 1500)
+      }));
+      if (cache) { try { await cache.setEx(ck, 180 * 86400, JSON.stringify(docs)); } catch (_) {} }
+    }
+    for (const x of docs) {
+      if (out.length >= max || out.some(o => o.url === x.url)) continue;
+      if (words.length && !mentions({ headline: { main: x._text } }, words)) continue;     // not about this event
+      const { _text, ...item } = x; out.push(item);
+    }
+  }
   return out;
 }
 
-module.exports = { nytFor, _test: { imageOf } };
+module.exports = { nytFor, _test: { imageOf, keyWords, mentions } };

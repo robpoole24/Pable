@@ -668,7 +668,8 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     const period = lead(picked.cooking, matchedPeriod);
     let pending = false;
     // what happened, for the YouTube log: where videos came from and why others were dropped
-    const why = { notAbout: 0, shorts: 0, songOrTrailer: 0, smallChannel: 0, fewViews: 0, kept: 0 };
+    const why = { notAbout: 0, shorts: 0, songOrTrailer: 0, smallChannel: 0, fewViews: 0, kept: 0, fromSmaller: 0 };
+    const held = [];
     const add = (items, source = 'search') => {
       let kept = 0;
       for (const v of items) {
@@ -678,8 +679,9 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
         if (sc < 6) { why.notAbout++; continue; }                                                   // must actually be about the event
         if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) { why.shorts++; continue; }     // one-minute clips
         if (NOT_HISTORY_VIDEO.test(v.title)) { why.songOrTrailer++; continue; }                     // songs named after the event, trailers
-        if (v.subs != null && v.subs < minSubs()) { why.smallChannel++; continue; }               // unknown, tiny channels
-        if (v.views != null && v.views < minViews()) { why.fewViews++; continue; }                // barely watched
+        // smaller channels and less-watched videos are held back, and used only if the event would otherwise have few videos
+        if (v.subs != null && v.subs < minSubs()) { why.smallChannel++; held.push({ v, sc, source }); continue; }
+        if (v.views != null && v.views < minViews()) { why.fewViews++; held.push({ v, sc, source }); continue; }
         const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: source, subs: v.subs ?? null, views: v.views ?? null, rank: sc };
         kept++; why.kept++;
         if (FUN_CHANNEL.test(v.channel || '')) { if (!funVideos.some(x => x.id === v.id)) funVideos.push(item); continue; }
@@ -694,7 +696,8 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
       ? (ctx.specificNames?.length ? ctx.specificNames.slice(0, 2).map(n => `"${n}"`).join('|')
          : (ctx.specificWords?.length ? `"${ctx.eventNames[0]}" ${ctx.specificWords.slice(0, 2).join(' ')}` : ''))
       : ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
-    const person = ctx.peopleNames.find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
+    // the person search is for a real person (Wikidata gave a birth year), never a place like "Manhattan" or "Zimbabwe"
+    const person = (ctx.people || []).filter(p => p.born != null).map(p => p.name).find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
     // 1. videos earlier searches found (free)
     const names = ctx.broad ? (ctx.specificNames || []) : [...(ctx.specificNames || []), ...ctx.eventNames.slice(0, 3)];
     let fromLibrary = 0;
@@ -707,6 +710,20 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     } catch (e) {
       if (e instanceof QuotaError) pending = true; else note('youtube search', e.message);
       searches.push({ q: q1, error: e.message });
+    }
+    // A lesser-known event (a pope of 401, the Kingston ash spill) is mostly covered by smaller channels: when the big
+    // ones give fewer than YT_FEW (5) videos, add the best of the smaller ones that are still real channels with an audience
+    const FEW = parseInt(process.env.YT_FEW || '5', 10);
+    if (videos.length < FEW) {
+      const floorSubs = parseInt(process.env.YT_MIN_SUBS_SMALL || '2000', 10), floorViews = parseInt(process.env.YT_MIN_VIEWS_SMALL || '500', 10);
+      const extra = held.filter(h => (h.v.subs == null || h.v.subs >= floorSubs) && (h.v.views == null || h.v.views >= floorViews))
+        .sort((a, b) => b.sc - a.sc || (b.v.views || 0) - (a.v.views || 0));
+      for (const h of extra) {
+        if (videos.length >= FEW * 2) break;
+        if (videos.some(x => x.id === h.v.id) || funVideos.some(x => x.id === h.v.id)) continue;
+        videos.push({ id: h.v.id, title: h.v.title, channel: h.v.channel, thumb: h.v.thumb, why: h.source + '-small', subs: h.v.subs ?? null, views: h.v.views ?? null, rank: h.sc - 1 });
+        why.fromSmaller++;
+      }
     }
     videofinds.log(pacificDate(), { event: ctx.key, year: ctx.year, fromLists, fromLibrary, curated: picked.videos.length + picked.fun.length,
       searches: searches.length ? searches : (q1 ? `skipped: ${videos.length} already` : 'no search words'), dropped: why, final: videos.length, fun: funVideos.length, pending }).catch(() => {});
