@@ -20,6 +20,10 @@ const KINDS = [...RULES.map(r => r[0]), 'other'];
 function kindOf(ev) {
   if (ev.kind && KINDS.includes(ev.kind)) return ev.kind;
   const p = ev.pages?.[0] || {};
+  // a battle, or anything a sentence files under a war ("World War I: …", "Korean War: …"), is war — even when the
+  // sentence also says "fire" or "accident"
+  if (/^(battle|siege|sack|fall|capture|relief|storming) of\b/i.test(String(p.title || '').replace(/_/g, ' ')) ||
+      /^[^:]{3,60}\b(war|wars|revolution|rebellion|uprising|crusade|campaign)\b[^:]*:\s/i.test(String(ev.text || ''))) return 'war';
   const text = `${String(ev.text || '').replace(/\[\[.*?\]\]/g, '')} ${(p.title || '').replace(/_/g, ' ')} ${p.description || ''}`;
   for (const [k, re] of RULES) if (re.test(text)) return k;
   return 'other';

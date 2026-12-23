@@ -477,6 +477,14 @@ function refreshCatalogs(force = false) {
 //   10  the event's page name (for a broad page: the whole war — these sort to the end)
 //     8  the war the event belongs to (General Order No. 11 → "What Was It Like To Be A Civil War Soldier?")
 //    7  one of the key people
+// A title with Wikipedia's bracket ("Emma (novel)", "1 World Trade Center (1970–2001)") never appears that way on YouTube:
+// search the name, plus the bracket's word when it says what kind of thing it is ("Emma" novel), but not its years
+function searchName(n) {
+  const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(String(n || ''));
+  if (!m) return `"${n}"`;
+  return /\d/.test(m[2]) ? `"${m[1]}"` : `"${m[1]}" ${m[2]}`;
+}
+const unbracket = n => String(n || '').replace(/\s*\([^)]*\)\s*$/, '');
 function nameScore(text, ctx) {
   const t = norm(text);
   if (eraConflict(text, ctx.year)) return 0;
@@ -484,8 +492,8 @@ function nameScore(text, ctx) {
   for (const n of ctx.specificNames || []) if (has(t, norm(n))) s = Math.max(s, 20);
   let broadHit = false;
   for (const n of ctx.eventNames) {
-    const k = norm(n);
-    if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) { s = Math.max(s, 10); broadHit = true; }
+    for (const k of [...new Set([norm(n), norm(unbracket(n))])])
+      if ((k.split(' ').length >= 2 || k.length >= 7) && has(t, k)) { s = Math.max(s, 10); broadHit = true; }
     for (const a of aliasesOf(n)) if (has(t, a)) { s = Math.max(s, 10); broadHit = true; }
   }
   for (const w of ctx.wars || []) if (has(t, norm(w)) || aliasesOf(w).some(a => has(t, a))) s = Math.max(s, 8);
@@ -695,7 +703,7 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     const q1 = ctx.broad
       ? (ctx.specificNames?.length ? ctx.specificNames.slice(0, 2).map(n => `"${n}"`).join('|')
          : (ctx.specificWords?.length ? `"${ctx.eventNames[0]}" ${ctx.specificWords.slice(0, 2).join(' ')}` : ''))
-      : ctx.eventNames.slice(0, 3).map(n => `"${n}"`).join('|');
+      : ctx.eventNames.slice(0, 3).map(searchName).join('|');
     // the person search is for a real person (Wikidata gave a birth year), never a place like "Manhattan" or "Zimbabwe"
     const person = (ctx.people || []).filter(p => p.born != null).map(p => p.name).find(p => !ctx.eventNames.some(n => norm(n).includes(norm(p))));
     // 1. videos earlier searches found (free)
@@ -1299,4 +1307,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

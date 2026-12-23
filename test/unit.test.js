@@ -341,3 +341,38 @@ test('never on Pable: Mein Kampf, Nazi speeches and propaganda are removed every
   assert.deepEqual(g.music.videos.map(v => v.title), ['Glenn Miller - In the Mood']);
   assert.deepEqual(g.books.map(b => b.title), ['The Rise and Fall of the Third Reich']);
 });
+
+// ─── Found in the live check, December 23 ──────────────────────────────────
+test('main article: the specific treaty, the tribunal, the kingdom — not "Treaty", a prison or a doctrine', () => {
+  const { withMainPage } = require('../mainpage');
+  const treaty = withMainPage({ year: 1936, text: 'Colombia becomes a signatory to the Buenos Aires copyright treaty.', pages: [
+    { title: 'Colombia', description: 'Country in South America', extract: 'Colombia is a country.' },
+    { title: 'Treaty', description: 'Express agreement between nations under international law', extract: 'A treaty is a formal agreement.' },
+    { title: 'Buenos_Aires_Convention', description: '1910 North American multi-lateral agreement regarding copyrights', extract: 'The Buenos Aires Convention is a copyright treaty signed in 1910.' },
+    { title: 'Copyright', description: 'Legal concept regulating rights of a creative work', extract: 'Copyright is a type of intellectual property.' }] });
+  assert.equal(treaty.pages[0].title, 'Buenos_Aires_Convention');
+  const sugamo = withMainPage({ year: 1948, text: 'Seven Japanese military and political leaders convicted of war crimes by the International Military Tribunal for the Far East are executed by Allied occupation authorities at Sugamo Prison in Tokyo, Japan.', pages: [
+    { title: 'Japan', description: 'Country in East Asia', extract: 'Japan is an island country.' },
+    { title: 'Sugamo_Prison', description: 'Former prison in Tokyo, Japan', extract: 'Sugamo Prison was a prison in Tokyo.' },
+    { title: 'International_Military_Tribunal_for_the_Far_East', description: 'Post–World War II war crimes trials', extract: 'The tribunal was convened in 1946.' }] });
+  assert.equal(sugamo.pages[0].title, 'International_Military_Tribunal_for_the_Far_East');
+  const arian = withMainPage({ year: 484, text: 'The Arian Vandal Kingdom ceases its persecution of Nicene Christianity.', pages: [
+    { title: 'Arianism', description: 'Christological doctrine attributed to Arius', extract: 'Arianism is a doctrine.' },
+    { title: 'Vandal_Kingdom', description: 'Germanic-Iranic Kingdom in North Africa', extract: 'The Vandal Kingdom was a Germanic kingdom.' },
+    { title: 'Nicene_Christianity', description: 'Denominations adhering to the Nicene Creed', extract: 'Nicene Christianity.' }] });
+  assert.equal(arian.pages[0].title, 'Vandal_Kingdom');
+});
+
+test('event kinds: a battle, or anything filed under a war, is war', () => {
+  const { kindOf } = require('../eventkinds');
+  assert.equal(kindOf({ text: 'World War I: During the Battle of Sarikamish, Ottoman forces mistook one another for Russian troops. The following friendly fire incident leaves 2,000 Ottomans dead.', pages: [{ title: 'Battle_of_Sarikamish', description: 'Battle between Russia and the Ottoman Empire' }] }), 'war');
+  assert.equal(kindOf({ text: 'Korean War: General Walton Walker dies in a jeep accident.', pages: [{ title: 'Korean_War' }] }), 'war');
+  assert.equal(kindOf({ text: 'The Hindenburg catches fire', pages: [{ title: 'Hindenburg_disaster', description: '1937 airship accident' }] }), 'disaster');
+});
+
+test('videos: Wikipedia\'s brackets are not searched as if they were part of the name', () => {
+  const { searchName } = require('../sources')._test;
+  assert.equal(searchName('Emma (novel)'), '"Emma" novel');
+  assert.equal(searchName('1 World Trade Center (1970–2001)'), '"1 World Trade Center"');
+  assert.equal(searchName('Battle of the Bulge'), '"Battle of the Bulge"');
+});
