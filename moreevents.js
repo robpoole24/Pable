@@ -88,7 +88,9 @@ async function wikidataEvents(month, day, { minLinks = 15, debug = null } = {}) 
     try {
       const page = await summary(w.title);
       if (!page?.title || page.type === 'disambiguation') continue;
-      const ev = { text: firstSentence(page.extract), year: w.year, pages: [page], source: 'wikidata' };
+      // an opening's article describes the place ("Lusail Stadium is a football stadium…"): say what happened that day
+      const text = w.kind === 'openings' ? `${page.title} opens.` : firstSentence(page.extract);
+      const ev = { text, year: w.year, pages: [page], source: 'wikidata' };
       // keep Wikidata's kind only when the words agree or say nothing (an "event" item can be anything)
       const k = kindOf(ev);
       ev.kind = k === 'other' ? w.kind : k;

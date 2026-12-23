@@ -848,7 +848,14 @@ setTimeout(schedulePacificMidnight, 10000);
 // Runs every hour; does nothing unless some of today's events are waiting.
 async function retryPendingYouTube() {
   if (!redis || buildInProgress) return;
-  const today = getTodayPacific();
+  // today first, then any preview days built this week (a preview that ran out of quota fills in the same way)
+  const previews = await redis.sMembers('pable:previewdays').catch(() => []);
+  for (const day of [getTodayPacific(), ...previews.map(d => `preview:${d}`)]) {
+    const more = await retryPendingFor(day);
+    if (more === 'quota') break;
+  }
+}
+async function retryPendingFor(today) {
   const raw = await redis.get(`pable:events:${CACHE_VERSION}:${today}`).catch(()=>null);
   if (!raw) return;
   const events = JSON.parse(raw);
@@ -860,7 +867,7 @@ async function retryPendingYouTube() {
     const ctx = sources.contextFor(events[i]);
     if (g._pending.youtube) {
       const yt = await sources.youtubeFor(ctx).catch(()=>null);
-      if (!yt || yt.pending) break;                     // still out of quota — try next hour
+      if (!yt || yt.pending) return 'quota';            // still out of quota — try next hour
       const curatedVids = (g.youtubeVideos||[]).filter(v => v.why === 'curated');
       g.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,50);
       g.periodVideos  = yt.periodVideos;
@@ -869,7 +876,7 @@ async function retryPendingYouTube() {
     }
     if (g._pending.music) {
       const m = await music.musicFor(events[i], ctx, { videosOnly: true }).catch(()=>null);
-      if (!m || m.pending) break;
+      if (!m || m.pending) return 'quota';
       g.music = { ...(g.music||{}), videos: m.videos, pending: false };
       delete g._pending.music;
     }
@@ -877,7 +884,8 @@ async function retryPendingYouTube() {
     await redis.setEx(key, Math.max(ttl, 60), JSON.stringify(g));
     filled++;
   }
-  if (filled) console.log(`YouTube filled in for ${filled} event(s) that were waiting on quota`);
+  if (filled) console.log(`YouTube filled in for ${filled} event(s) on ${today} that were waiting on quota`);
+  return filled;
 }
 setInterval(() => retryPendingYouTube().catch(e => sources.note('youtube retry', e.message)), 60 * 60 * 1000);
 
@@ -1259,6 +1267,7 @@ app.post('/api/preview/build', requireAdmin, async (req, res) => {
     try {
       const events = await buildDailyEvents();
       await redis.setEx(`pable:events:${CACHE_VERSION}:preview:${day}`, 7 * 86400, JSON.stringify(events));
+      try { await redis.sAdd('pable:previewdays', day); await redis.expire('pable:previewdays', 7 * 86400); } catch (_) {}
       Object.assign(previewState, { phase: 'building goodies', total: events.length });
       await buildAndCacheAllGoodies(events, `preview:${day}`, { force: true, ttl: 7 * 86400, onEach: (n, ev) => Object.assign(previewState, { done: n, last: ev.pages?.[0]?.title || '' }) });
       const units1 = (await sources.status().catch(() => ({ youtube: {} }))).youtube?.unitsToday || 0;

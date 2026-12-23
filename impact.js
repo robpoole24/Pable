@@ -104,7 +104,7 @@ const STRUCTURE = /\b(viaduct|bridge|tunnel|subway|metro|railway|railroad|canal|
 // A whole war as the main article ("World War I: a smaller battle…" with no article of its own) is the backdrop:
 // its readership is the whole war's, so it would put every one of its days at the top. Unless the event is the war
 // beginning or ending, it counts a little below a place.
-const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade))$/i;
+const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade)|(the )?(war|wars) of (the )?[\w' ]{3,40}|napoleonic wars)$/i;
 const WAR_ITSELF = /\b(begins|began|breaks out|outbreak|ends|ended|declares? war|declaration of war|armistice|surrenders?|ceasefire|peace treaty|treaty of)\b/i;
 function kindFactor(page, evText = '') {
   const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;

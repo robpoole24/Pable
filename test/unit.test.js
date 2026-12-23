@@ -376,3 +376,34 @@ test('videos: Wikipedia\'s brackets are not searched as if they were part of the
   assert.equal(searchName('1 World Trade Center (1970–2001)'), '"1 World Trade Center"');
   assert.equal(searchName('Battle of the Bulge'), '"Battle of the Bulge"');
 });
+
+// ─── Found in the preview days, December 23 (07-20, 07-22, 11-22) ──────────
+test('main article: JFK\'s assassination, Aung San Suu Kyi, the Battle of Cape Finisterre, the Siege of Jerusalem', () => {
+  const { withMainPage } = require('../mainpage');
+  const jfk = withMainPage({ year: 1963, text: 'U.S. President John F. Kennedy is assassinated and Texas Governor John Connally is seriously wounded by Lee Harvey Oswald.', pages: [
+    { title: 'John_F._Kennedy', description: 'President of the United States from 1961 to 1963', extract: 'x' },
+    { title: 'Lee_Harvey_Oswald', description: 'Assassin of John F. Kennedy (1939–1963)', extract: 'Lee Harvey Oswald was a U.S. Marine veteran who assassinated Kennedy on November 22, 1963.' },
+    { title: 'Assassination_of_John_F._Kennedy', description: '1963 assassination in Dallas, Texas', extract: 'John F. Kennedy was assassinated on November 22, 1963, in Dallas.' },
+    { title: 'Texas', description: 'U.S. state', extract: 'x' }] });
+  assert.equal(jfk.pages[0].title, 'Assassination_of_John_F._Kennedy');
+  const burma = withMainPage({ year: 1989, text: "Burma's ruling junta puts opposition leader Aung San Suu Kyi under house arrest.", pages: [
+    { title: 'Myanmar', description: 'Country in Southeast Asia', extract: 'x' },
+    { title: 'Aung_San_Suu_Kyi', description: 'Burmese politician (born 1945)', extract: 'x' }] });
+  assert.equal(burma.pages[0].title, 'Aung_San_Suu_Kyi');
+  const fin = withMainPage({ year: 1805, text: 'Napoleonic Wars: War of the Third Coalition: Battle of Cape Finisterre: An inconclusive naval action is fought.', pages: [
+    { title: 'Napoleonic_Wars', description: '1803–1815 series of wars led by Napoleon', extract: 'x' },
+    { title: 'War_of_the_Third_Coalition', description: '1805–1806 conflict during the Napoleonic Wars', extract: 'The War of the Third Coalition was a European conflict spanning 1805 to 1806.' },
+    { title: 'Battle_of_Cape_Finisterre_(1805)', description: '1805 battle of the War of the Third Coalition', extract: 'The Battle of Cape Finisterre was fought on 22 July 1805.' }] });
+  assert.equal(fin.pages[0].title, 'Battle_of_Cape_Finisterre_(1805)');
+  const titus = withMainPage({ year: 70, text: 'Siege of Jerusalem: Titus, son of emperor Vespasian, storms the Fortress of Antonia north of the Temple Mount.', pages: [
+    { title: 'AD_70', description: 'Calendar year', extract: 'x' },
+    { title: 'Siege_of_Jerusalem_(70_CE)', description: 'Part of the First Jewish–Roman War', extract: 'The siege of Jerusalem in 70 CE.' },
+    { title: 'Titus', description: 'Roman emperor from AD 79 to 81', extract: 'x' }] });
+  assert.equal(titus.pages[0].title, 'Siege_of_Jerusalem_(70_CE)');
+});
+
+test('event kinds: a stampede is a disaster; a junta arresting an opposition leader is politics', () => {
+  const { kindOf } = require('../eventkinds');
+  assert.equal(kindOf({ text: 'During the Cambodian water festival, a stampede in Koh Pich, Phnom Penh, kills 347 people.', pages: [{ title: 'Phnom_Penh_stampede', description: '2010 crowd crush in Phnom Penh' }] }), 'disaster');
+  assert.equal(kindOf({ text: "Burma's ruling junta puts opposition leader Aung San Suu Kyi under house arrest.", pages: [{ title: 'Aung_San_Suu_Kyi', description: 'Burmese politician (born 1945)' }] }), 'politics');
+});
