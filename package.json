@@ -8,7 +8,8 @@
     "dev": "nodemon server.js",
     "import-newsreels": "node scripts/import-newsreels.js",
     "test": "node --test",
-    "test:live": "node scripts/check-live.js"
+    "test:live": "node scripts/check-live.js",
+    "preview": "node scripts/preview-days.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

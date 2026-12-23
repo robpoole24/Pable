@@ -2,7 +2,11 @@
 // Run with:  npm run test:live            (or: node scripts/check-live.js https://pable.up.railway.app)
 // Prints a table and a list of problems. Exits with 1 if something important is wrong.
 const fetch = require('node-fetch');
-const BASE = (process.argv[2] || process.env.PABLE_URL || 'https://pable.up.railway.app').replace(/\/$/, '');
+// --day 07-20 checks a preview day (built with npm run preview) instead of today
+const args = process.argv.slice(2);
+const DAY = (args[args.indexOf('--day') + 1] || '').match(/^\d{2}-\d{2}$/) && args.includes('--day') ? args[args.indexOf('--day') + 1] : '';
+const BASE = (args.find(a => /^https?:/.test(a)) || process.env.PABLE_URL || 'https://pableapp.com').replace(/\/$/, '');
+const DQ = DAY ? `?day=${DAY}` : '';
 
 const SECTIONS = [
   ['youtubeVideos', 'videos'], ['newsreels', 'reels'], ['newspapers', 'papers'], ['nyt', 'nyt'], ['guardian', 'guardian'],
@@ -19,7 +23,8 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
   console.log(`Health: ${health.status} ${JSON.stringify(health.body).slice(0, 200)}`);
   if (health.status !== 200) problems.push(`health check answered ${health.status}`);
 
-  const evs = await get('/api/events/today');
+  const evs = await get('/api/events/today' + DQ);
+  if (DAY) console.log(`Preview day ${DAY}`);
   if (!Array.isArray(evs.body)) { console.log('Events:', evs.status, evs.body); process.exit(1); }
   const events = evs.body.slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   console.log(`\n${events.length} events today (${Date.now() - t0} ms)\n`);
@@ -37,7 +42,7 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     const idx = evs.body.indexOf(e);
-    const g = (await get(`/api/goodies/${idx}`).catch(() => ({ body: null }))).body || {};
+    const g = (await get(`/api/goodies/${idx}` + DQ).catch(() => ({ body: null }))).body || {};
     const title = (e.pages?.[0]?.title || '').replace(/_/g, ' ').slice(0, 40);
     if (!g._ready) { problems.push(`#${i + 1} ${title}: goodies not built`); console.log(`${String(i + 1).padStart(2)}  ${String(e.year).padStart(4)}  NOT BUILT  ${title}`); continue; }
     const counts = SECTIONS.map(([k]) => count(g[k]));

@@ -120,7 +120,7 @@ function enterApp() {
 
 // ─── SHELL ────────────────────────────────────────────────────────────
 function renderApp() {
-  const today     = new Date();
+  const today     = PREVIEW_DAY ? new Date(2000, +PREVIEW_DAY.slice(0, 2) - 1, +PREVIEW_DAY.slice(3)) : new Date();
   const monthName = today.toLocaleString('en-US', { month: 'long' });
   const day       = today.getDate();
   const year      = today.getFullYear(); // kept for internal use
@@ -133,17 +133,23 @@ function renderApp() {
         </div>
         <h1 class="pable-wordmark">Pable</h1>
       </div>
-      <div class="pable-date-banner">This Day in History — ${monthName} ${day}</div>
+      <div class="pable-date-banner">This Day in History — ${monthName} ${day}${PREVIEW_DAY ? ' · preview' : ''}</div>
       <div id="main-content"></div>
     </div>
   `;
   renderEventList();
 }
 
+// ─── PREVIEW DAYS (testing) ───────────────────────────────────────────
+// /?day=07-20 shows a day built ahead with POST /api/preview/build, instead of today
+const PREVIEW_DAY = ((new URLSearchParams(location.search).get('day') || '').match(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/) || [''])[0];
+const DAY_Q = PREVIEW_DAY ? `?day=${PREVIEW_DAY}` : '';
+window.PABLE_PREVIEW_DAY = PREVIEW_DAY;
+
 // ─── LOAD EVENTS ──────────────────────────────────────────────────────
 async function loadTodayEvents() {
   try {
-    const res = await fetch('/api/events/today');
+    const res = await fetch('/api/events/today' + DAY_Q);
     const data = await res.json();
     // Guard against error responses
     if (!Array.isArray(data)) {
@@ -688,7 +694,7 @@ function getGoodies(ev) {
   const idx = ev._cacheIndex ?? null;
   if (idx === null) return Promise.resolve(ev.goodies || {});
   if (!goodiesCache.has(idx)) {
-    goodiesCache.set(idx, fetch(`/api/goodies/${idx}`)
+    goodiesCache.set(idx, fetch(`/api/goodies/${idx}` + DAY_Q)
       .then(r => r.ok ? r.json() : (ev.goodies || {}))
       .catch(() => { goodiesCache.delete(idx); return ev.goodies || {}; }));
   }

@@ -23,6 +23,8 @@
 
   // Pable flips all its content at midnight Pacific (2:00 AM Central), so the front page uses that same date
   function pacificMD() {
+    const pv = window.PABLE_PREVIEW_DAY;                       // a preview day (testing): /?day=07-20
+    if (pv) return { m: +pv.slice(0, 2) - 1, d: +pv.slice(3) };
     try {
       const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'numeric', day: 'numeric' }).formatToParts(new Date());
       return { m: +parts.find(p => p.type === 'month').value - 1, d: +parts.find(p => p.type === 'day').value };

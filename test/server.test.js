@@ -10,13 +10,14 @@ const PORT = 4300 + Math.floor(Math.random() * 500);
 const KEY = 'test-admin-key';
 let server, output = '';
 
-function get(p, headers = {}) {
+function get(p, headers = {}, method = 'GET') {
   return new Promise((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: p, headers, timeout: 15000 }, res => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, headers, method, timeout: 15000 }, res => {
       let body = ''; res.on('data', c => body += c); res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'] || '', body }));
     });
     req.on('timeout', () => req.destroy(new Error(`timeout on ${p}`)));
     req.on('error', reject);
+    req.end();
   });
 }
 
@@ -111,4 +112,14 @@ test('asset links answer with a list (empty until the Play signing key is set)',
   const r = await get('/.well-known/assetlinks.json');
   assert.equal(r.status, 200);
   assert.ok(Array.isArray(JSON.parse(r.body)));
+});
+
+test('preview days: building one needs the admin key and a real MM-DD day', async () => {
+  const locked = await get('/api/preview/build?day=07-20', {}, 'POST');
+  assert.ok([401, 403].includes(locked.status));
+  const bad = await get('/api/preview/build?day=13-45', { 'x-admin-key': KEY }, 'POST');
+  assert.equal(bad.status, 400);
+  const st = await get('/api/preview/status');
+  assert.equal(st.status, 200);
+  assert.equal(JSON.parse(st.body).running ?? false, false);
 });

@@ -34,6 +34,10 @@ const http    = require('http');
 const cors    = require('cors');
 const path    = require('path');
 const { createClient } = require('redis');
+const { AsyncLocalStorage } = require('async_hooks');
+// A preview build (any day, for testing) runs inside this: everything that asks "what's today?" gets the preview's day
+const previewDay = new AsyncLocalStorage();
+const PREVIEW_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -85,6 +89,8 @@ function getTodayPacific() {
 }
 
 function getMonthDayPacific() {
+  const p = previewDay.getStore();
+  if (p) return { mm: p.mm, dd: p.dd };
   const { mm, dd } = getPacificDateParts();
   return { mm, dd };
 }
@@ -723,9 +729,9 @@ async function buildDailyEvents() {
 
 // Build and cache ALL goodies for all events — blocks until complete
 // This is the only place goodies are ever built. Never triggered by a user request.
-async function buildAndCacheAllGoodies(events, today, { force = false } = {}) {
+async function buildAndCacheAllGoodies(events, today, { force = false, ttl: keepFor = null, onEach = null } = {}) {
   const midnight = getPacificMidnight();
-  const ttl = Math.max(Math.floor((midnight - new Date()) / 1000), 3600);
+  const ttl = keepFor || Math.max(Math.floor((midnight - new Date()) / 1000), 3600);
   // The Library of Congress search is slow (30–40 s each), so start every event's newspaper lookup now.
   // They share two polite lanes and finish while the rest of each event is being built.
   const alreadyBuilt = await Promise.all(events.map(async (_, i) => {
@@ -752,6 +758,7 @@ async function buildAndCacheAllGoodies(events, today, { force = false } = {}) {
     } catch (e) {
       console.error(`  [${i+1}/${events.length}] Error: ${e.message}`);
     }
+    if (onEach) onEach(i + 1, ev);
   }
   console.log('All goodies built and cached.');
 }
@@ -894,6 +901,11 @@ app.get('/api/events/today', async (req, res) => {
     const today    = getTodayPacific();
     const cacheKey = `pable:events:${CACHE_VERSION}:${today}`;
     if (!redisReady()) return res.status(503).json({ error: 'Pable is starting up — try again in a minute.' });
+    // a preview day (built for testing with POST /api/preview/build): shown only when the page asks for it, never rebuilt here
+    if (PREVIEW_DAY.test(String(req.query.day || ''))) {
+      const raw = await redis.get(`pable:events:${CACHE_VERSION}:preview:${req.query.day}`);
+      return raw ? res.json(JSON.parse(raw)) : res.status(404).json({ error: `No preview built for ${req.query.day}`, day: req.query.day });
+    }
     if (redis) {
       const cached = await redis.get(cacheKey);
       if (cached) return res.json(JSON.parse(cached));
@@ -914,7 +926,8 @@ app.get('/api/events/today', async (req, res) => {
 app.get('/api/goodies/:index', async (req, res) => {
   const today     = getTodayPacific();
   const idx       = parseInt(req.params.index);
-  const goodieKey = `pable:goodies:${CACHE_VERSION}:${today}:${idx}`;
+  const day       = PREVIEW_DAY.test(String(req.query.day || '')) ? `preview:${req.query.day}` : today;
+  const goodieKey = `pable:goodies:${CACHE_VERSION}:${day}:${idx}`;
   try {
     if (!redisReady()) return res.json({ _ready: false });
     if (redis) {
@@ -1227,6 +1240,39 @@ app.get('/api/youtube/log', requireAdmin, async (req, res) => {
     res.json({ day, events: entries.length, searches: searched, skipped: entries.filter(e => /^skipped/.test(e.searches)).length,
       library: await vf.stats(), youtube: (await sources.status()).youtube.unitsToday, entries });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── Preview any day (for testing — nothing live changes) ─────────────
+// POST /api/preview/build?day=07-20 builds that day's events and goodies exactly as the 2 AM build would, kept for a
+// week under their own name. See it at /?day=07-20; follow progress at /api/preview/status. One build at a time.
+let previewState = { running: false };
+app.post('/api/preview/build', requireAdmin, async (req, res) => {
+  const day = String(req.query.day || '');
+  if (!PREVIEW_DAY.test(day)) return res.status(400).json({ error: 'Give the day as MM-DD, e.g. ?day=07-20' });
+  if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
+  if (buildInProgress || previewState.running) return res.status(409).json({ error: 'A build is already running', preview: previewState });
+  const [mm, dd] = day.split('-');
+  buildInProgress = true;
+  previewState = { running: true, day, phase: 'choosing events', done: 0, total: 0, started: new Date().toISOString() };
+  const units0 = (await sources.status().catch(() => ({ youtube: {} }))).youtube?.unitsToday || 0;
+  previewDay.run({ mm, dd }, async () => {
+    try {
+      const events = await buildDailyEvents();
+      await redis.setEx(`pable:events:${CACHE_VERSION}:preview:${day}`, 7 * 86400, JSON.stringify(events));
+      Object.assign(previewState, { phase: 'building goodies', total: events.length });
+      await buildAndCacheAllGoodies(events, `preview:${day}`, { force: true, ttl: 7 * 86400, onEach: (n, ev) => Object.assign(previewState, { done: n, last: ev.pages?.[0]?.title || '' }) });
+      const units1 = (await sources.status().catch(() => ({ youtube: {} }))).youtube?.unitsToday || 0;
+      Object.assign(previewState, { running: false, phase: 'done', finished: new Date().toISOString(), youtubeUnits: units1 - units0 });
+    } catch (e) {
+      Object.assign(previewState, { running: false, phase: 'failed', error: e.message });
+    } finally { buildInProgress = false; }
+  });
+  res.json({ started: true, day, see: `/?day=${day}`, status: '/api/preview/status' });
+});
+app.get('/api/preview/status', async (req, res) => {
+  const out = { ...previewState };
+  try { out.youtubeToday = (await sources.status()).youtube?.unitsToday; } catch (_) {}
+  res.json(out);
 });
 
 // Admin: who else was alive on a date? (reads the people catalog)  e.g. ?year=1776&month=12&day=14
