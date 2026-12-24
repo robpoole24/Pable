@@ -48,8 +48,8 @@ async function api(p, opts = {}) {
   if (!days.length) { console.log('Which days? e.g.  npm run preview -- 07-20 12-07   or   npm run preview -- --random 2'); process.exit(1); }
   console.log(`Previewing ${days.join(', ')} on ${BASE}\n`);
   const summary = [], allFlags = [], retried = new Set();
-  for (let n = 0; n < days.length; n++) {
-    const day = days[n];
+  for (let di = 0; di < days.length; di++) {
+    const day = days[di];
     // wait for any build already running (the nightly one, or another preview)
     for (;;) {
       const r = await api(`/api/preview/build?day=${day}${EVENTS_ONLY ? '&events=1' : ''}`, { method: 'POST' });
