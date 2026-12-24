@@ -1260,14 +1260,18 @@ app.post('/api/preview/build', requireAdmin, async (req, res) => {
   if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
   if (buildInProgress || previewState.running) return res.status(409).json({ error: 'A build is already running', preview: previewState });
   const [mm, dd] = day.split('-');
+  const eventsOnly = !!req.query.events;        // ?events=1: only choose the day's events (a minute or two, no quota)
   buildInProgress = true;
-  previewState = { running: true, day, phase: 'choosing events', done: 0, total: 0, started: new Date().toISOString() };
+  previewState = { running: true, day, eventsOnly, phase: 'choosing events', done: 0, total: 0, started: new Date().toISOString() };
   const units0 = (await sources.status().catch(() => ({ youtube: {} }))).youtube?.unitsToday || 0;
   previewDay.run({ mm, dd }, async () => {
     try {
       const events = await buildDailyEvents();
       await redis.setEx(`pable:events:${CACHE_VERSION}:preview:${day}`, 7 * 86400, JSON.stringify(events));
       try { await redis.sAdd('pable:previewdays', day); await redis.expire('pable:previewdays', 7 * 86400); } catch (_) {}
+      // the day's list changed, so any goodies built for it before no longer line up: clear them
+      if (eventsOnly) for (let i = 0; i < 25; i++) await redis.del(`pable:goodies:${CACHE_VERSION}:preview:${day}:${i}`).catch(() => {});
+      if (eventsOnly) { Object.assign(previewState, { running: false, phase: 'done', total: events.length, finished: new Date().toISOString(), youtubeUnits: 0 }); return; }
       Object.assign(previewState, { phase: 'building goodies', total: events.length });
       await buildAndCacheAllGoodies(events, `preview:${day}`, { force: true, ttl: 7 * 86400, onEach: (n, ev) => Object.assign(previewState, { done: n, last: ev.pages?.[0]?.title || '' }) });
       const units1 = (await sources.status().catch(() => ({ youtube: {} }))).youtube?.unitsToday || 0;
