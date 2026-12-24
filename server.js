@@ -69,10 +69,22 @@ let buildInProgress = false; // mutex — only one build at a time
 })();
 
 // ─── Helpers ──────────────────────────────────────────────────────────
+// The User-Agent Wikimedia asks for, with a contact only when PABLE_CONTACT is set on the server
+const WIKI_UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
+
+// Busy (429) and server errors (5xx) are retried a few times, waiting as long as the site asks (Retry-After) or longer
+// each time: Wikipedia answers 429 when several days are built back to back
 async function apiFetch(url, opts = {}) {
-  const r = await fetch(url, { timeout: 12000, ...opts });
-  if (!r.ok) throw new Error(`HTTP ${r.status} from ${url.substring(0,80)}`);
-  return r.json();
+  let last;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const r = await fetch(url, { timeout: 12000, ...opts });
+    if (r.ok) return r.json();
+    last = new Error(`HTTP ${r.status} from ${url.substring(0,80)}`);
+    if (r.status !== 429 && r.status < 500) throw last;
+    const wait = Math.min((+r.headers.get('retry-after') || 0) * 1000 || 2000 * 2 ** attempt, 30000);
+    await new Promise(res => setTimeout(res, wait));
+  }
+  throw last;
 }
 
 // Pacific time helpers — all dates/times relative to America/Los_Angeles
@@ -184,7 +196,7 @@ async function fetchFullArticle(title) {
     const encoded = encodeURIComponent(title.replace(/ /g,'_'));
     const [summary, sections, images] = await Promise.all([
       apiFetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`,
-        { headers: { 'User-Agent': 'PableHistoryApp/4.0 (educational; robpoole24@gmail.com)' } }),
+        { headers: { 'User-Agent': WIKI_UA } }),
       apiFetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encoded}&prop=extracts&exintro=false&explaintext=true&exsectionformat=plain&format=json&origin=*`).catch(()=>null),
       apiFetch(`https://en.wikipedia.org/w/api.php?action=query&titles=${encoded}&prop=images&imlimit=20&format=json&origin=*`).catch(()=>null)
     ]);
@@ -574,7 +586,7 @@ async function enrichEvents(events) {
           try {
             const encoded = encodeURIComponent(name.replace(/ /g,'_'));
             const s = await apiFetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`,
-              { headers:{ 'User-Agent':'PableHistoryApp/4.0 (educational; robpoole24@gmail.com)' } });
+              { headers:{ 'User-Agent':WIKI_UA } });
             if (s.type === 'disambiguation' || !s.extract) return null;
             const desc = (s.description||'').toLowerCase();
             const isPerson = /king|queen|emperor|count|duke|prince|general|pope|sultan|president|founder|commander|lord|baron|leader|bishop|tsar|pharaoh|caliph|knight|ruler|monarch|chancellor/.test(desc);
@@ -646,7 +658,7 @@ async function buildDailyEvents() {
 
   const data = await apiFetch(
     `https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${mm}/${dd}`,
-    { headers:{ 'User-Agent':'PableHistoryApp/4.0 (educational; robpoole24@gmail.com)' } }
+    { headers:{ 'User-Agent':WIKI_UA } }
   );
 
   // Rank by real-world impact: readers of the main Wikipedia article over the past year + how many
@@ -955,7 +967,7 @@ app.get('/api/audio/proxy', async (req, res) => {
   }
   const makeRequest = (targetUrl) => {
     const mod = targetUrl.startsWith('https') ? https : http;
-    mod.get(targetUrl, { headers:{ 'User-Agent':'PableHistoryApp/4.0 (educational; robpoole24@gmail.com)' } }, (audioRes) => {
+    mod.get(targetUrl, { headers:{ 'User-Agent':WIKI_UA } }, (audioRes) => {
       if ([301,302,303].includes(audioRes.statusCode)) {
         const loc = audioRes.headers.location;
         if (loc) return makeRequest(loc);
@@ -1079,7 +1091,7 @@ app.get('/api/sources/test', requireAdmin, async (req, res) => {
   const out = { title, year };
   try {
     const sum = await apiFetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g,'_'))}`,
-      { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational; robpoole24@gmail.com)' } }).catch(()=>null);
+      { headers:{ 'User-Agent':WIKI_UA } }).catch(()=>null);
     // Linked pages the way the live feed gives them: the pages named in the article's opening paragraph
     const introRes = await apiFetch(`https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(title)}`).catch(()=>null);
     const introText = (introRes?.query?.pages?.[0]?.extract || '').toLowerCase();
@@ -1169,7 +1181,7 @@ app.get('/api/events/preview-order', requireAdmin, async (req, res) => {
   try {
     const { mm, dd } = getMonthDayPacific();
     const data = await apiFetch(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/${mm}/${dd}`,
-      { headers:{ 'User-Agent':'PableHistoryApp/5.0 (educational)' } });
+      { headers:{ 'User-Agent':WIKI_UA } });
     const debug = [];
     const extra = await moreEvents(+mm, +dd, data.events || [], { debug }).catch(e => { debug.push(e.message); return []; });
     const events = [...(data.events || []), ...extra].map(withMainPage);
@@ -1284,7 +1296,7 @@ app.post('/api/preview/build', requireAdmin, async (req, res) => {
 });
 app.get('/api/preview/status', async (req, res) => {
   const out = { ...previewState };
-  try { out.youtubeToday = (await sources.status()).youtube?.unitsToday; } catch (_) {}
+  try { const yt = (await sources.status()).youtube || {}; out.youtubeToday = yt.unitsToday; out.youtubeBudget = yt.budget ?? (+process.env.YT_DAILY_BUDGET || null); } catch (_) {}
   res.json(out);
 });
 

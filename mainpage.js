@@ -25,25 +25,32 @@ const PLACE_ORG = /\b(country|sovereign state|state of|province|capital|city|tow
 // An idea, a field or a kind of thing ("Anarchism", "Jazz"): the backdrop. When one comes first, the person or thing
 // the sentence is about goes first instead, even a person ("Emma Goldman is deported" is her story, not anarchism's).
 // A year's own page ("AD 69: calendar year") is never the event
-const YEAR_PAGE = /^(\w+ )?(calendar year|leap year|common year|year of the|decade|century|millennium)\b/i;
+const YEAR_PAGE = /^(\w+ )?(calendar year|leap year|common year|year of the|decade|century|millennium|month)\b/i;   // "January — 1st month in the Julian and Gregorian calendars"
 // Things a person orders, builds, signs or launches: a weapon, a vehicle, a law, a document, a work
 const THING = /\b(rocket|missile|weapon|bomb|gun|rifle|tank|aircraft|airplane|plane|ship|submarine|vehicle|car|locomotive|spacecraft|satellite|law|act|bill|decree|edict|order|treaty|proclamation|document|letter|manifesto|novel|book|poem|painting|symphony|opera|song|film|album|invention|device|machine|computer|program|programme|project|operation|plan|policy|reform|oath|pledge|anthem|motto|canal|dam|waterway|orbiter|battleship|vessel)\b/i;
-const CONCEPT = /\b(philosophy|ideology|political movement|social movement|movement|religion|faith|field of|branch of|academic discipline|concept|theory|genre|art style|language|ethnic group|profession|occupation|type of|form of|sport played|agreement between|under international law|legal concept|legal instrument|doctrine|christolog\w*|theolog\w*|heresy|belief system|denominations?|method of|system of|commemoration of|government system|system where|mode of governance|form of government|head of government|head of state|church official|of higher rank|ruler of the|head of the)\b/i;
-const EVENT_WORD = /\b(battle|siege|war|treaty|massacre|disaster|incident|expedition|eclipse|election|revolution|invasion|crisis|earthquake|flood|uprising|rebellion|coup|attack|bombing|crash|famine|conference|declaration|campaign|flight|launch|mission|explosion|fire|strike|trial|assassination|coronation|armistice|landing|landings|raid|offensive|operation|discovery|sinking|shipwreck|riot|protest|act|accident|trials|convention|conventions|treaties|accords?|pact)\b/i;
+const CONCEPT = /\b(philosophy|ideology|political movement|social movement|movement|religion|faith|field of|branch of|academic discipline|concept|theory|genre|art style|language|ethnic group|profession|occupation|type of|form of|sport played|agreement between|under international law|legal concept|legal instrument|doctrine|christolog\w*|theolog\w*|heresy|belief system|denominations?|method of|system of|commemoration of|government system|system where|mode of governance|form of government|people of|indigenous|ethnic)\b/i;
+// An office held by many people over the centuries: "Prime Minister of the United Kingdom — Head of government", "Roman emperor"
+const OFFICE = /\b(head of government|head of state|church official|of higher rank|ruler of the|head of the|title of|imperial title|state representative)\b/i;
+const OFFICE_TITLE = /^(president|prime minister|premier|king|queen|emperor|empress|chancellor|governor|mayor|pope|archbishop|bishop|chairman|secretary|minister|speaker|tsar|sultan|caliph|shah|khan|great khan)( of\b|$)/i;
+const EVENT_WORD = /\b(battle|siege|war|treaty|massacre|disaster|incident|expedition|eclipse|election|revolution|invasion|crisis|earthquake|flood|uprising|rebellion|coup|attack|bombing|crash|famine|conference|declaration|campaign|flight|launch|mission|explosion|fire|strike|trial|assassination|coronation|armistice|landing|landings|raid|offensive|operation|discovery|sinking|shipwreck|riot|protest|act|accident|trials|convention|conventions|treaties|accords?|pact|murders?|killings?|shootings?)\b/i;
 
 // The head of a description, before "in/of/on…": "City in Volgograd Oblast" is a city; "Tropical cyclones in the South
 // Atlantic Ocean" is not an ocean
-const head = d => String(d || '').split(/\s(?:in|of|on|at|near|across|between|from|for|during|by|off)\s/)[0];
-const isPlace = p => PLACE_ORG.test(head(p.description));
+const head = d => String(d || '').split(/,|\s(?:in|of|on|at|near|across|between|from|for|during|by|off|against|over|to|with|that|which)\s/)[0].trim();
+// judged by the head noun (the last two words of the head): "Ocean liner" is a ship, "Dwarf planet" a place, "City" a city
+const isPlace = p => PLACE_ORG.test(head(p.description).split(/\s+/).slice(-2).join(' '));
 // A general kind of thing, written in Wikipedia's sentence case with a plain description: "Submarine — Watercraft capable
 // of independent underwater operation", "Patent", "Democracy", "Tropical cyclone". An office held by many people
 // ("Prime Minister of the United Kingdom — Head of government") counts too, unless the description gives a span of years.
 const GENERIC_TITLE = t => /^[A-Z][^A-Z0-9]*$/.test(bare(t));
-const GENERIC_DESC = d => !!d && !/[A-Z]/.test(d.slice(1).replace(/\bI\b/g, '')) && !/\d/.test(d.replace(/\d+(st|nd|rd|th)[- ]century/gi, ''));
+// "American aviation pioneers" is not generic: its first word names a people or a country
+const DEMONYM = /^([A-Z][a-z]+(an|ian|ese|ish|ic|i)|French|Dutch|Swiss|Greek|Thai|Norse|Soviet|Arab|Celtic|Gothic|Inca|Maya|Basque|Czech|Slovak|Welsh|Scots|Irish|NASA|US|UK|EU|UN)\b/;
+const GENERIC_DESC = d => !!d && !DEMONYM.test(d) && !/[A-Z]/.test(d.slice(1).replace(/\bI\b/g, '')) && !/\d/.test(d.replace(/\d+(st|nd|rd|th)[- ]century/gi, ''));
 const isConcept = p => {
   const d = p.description || '';
+  if (CONCEPT.test(d)) return true;                                                     // a movement is an idea even with its years
   if (/\b(from|since|until) \d{3,4}|\d{3,4}\s*[–-]\s*\d{2,4}|\(born/.test(d)) return false;     // a span of years: one holder, one thing
-  return CONCEPT.test(d) || (GENERIC_TITLE(p.title) && GENERIC_DESC(d));
+  return OFFICE.test(d) || OFFICE_TITLE.test(bare(p.title)) || (GENERIC_TITLE(p.title) && GENERIC_DESC(d));
 };
 const isPerson = p => {
   const d = p.description || '';
@@ -72,7 +79,7 @@ function pageScore(p, ev, text, all) {
 }
 
 // The event is the place's own: it is renamed, founded, becomes independent, joins the UN
-const ABOUT_PLACE = /\b(renamed|is founded|was founded|founds|incorporated|becomes (?:a|an|the) [\w .]*(?:state|city|capital|republic|dominion)|joins|independen\w+|self-rule|autonomous|admitted|annex\w*|ratif\w*|secedes?)\b/i;
+const ABOUT_PLACE = /\b(renamed|is founded|was founded|founds|incorporated|becomes (?:a|an|the) [\w .]*(?:state|city|capital|republic|dominion)|joins|independen\w+|self-rule|autonomous|admitted|annex\w*|ratif\w*|secedes?|member of|falls to|is captured|is liberated|is sacked)\b/i;
 
 // → the same event with the article about the event first (a copy; the original is not changed)
 function withMainPage(ev) {
@@ -89,13 +96,22 @@ function withMainPage(ev) {
   const moveTo = x => ({ ...ev, pages: [x.p, ...pages.filter((_, i) => i !== x.i)], mainPageMovedFrom: bare(first.p.title) });
   const byScore = (a, b) => b.s - a.s;
   const specificThing = x => !x.person && !x.place && !x.concept && !/^list of/i.test(bare(x.p.title));
-  const ABOUT_OPENING = /\b(establish\w*|found\w*|opens|opening|dedicat\w*|built|completed)\b/i;
+  const ABOUT_OPENING = /\b(establish\w*|found\w*|opens|opening|dedicat\w*|built|completed|discover\w*)\b/i;   // the place or body itself is the story ("Tombaugh discovers Pluto")
 
+  const ft = norm(bare(first.p.title));
+  // the sentence is filed under the first article ("Shanghai massacre of 1927: …"): that is the event, unless it is a whole war or an idea
+  const filed = /^([^:]{3,60}):\s+/.exec(whole);
+  const BACKDROP = /\b(program|programme|project|series|space race|era|period|dynasty|campaign|occupation|expedition|mission)s?\b/i;   // "Apollo program: Apollo 8 is launched"
+  if (filed && !first.concept && !WAR_TITLE.test(ft) && !BACKDROP.test(`${bare(first.p.title)} ${first.p.description || ''}`) && norm(filed[1]).startsWith(ft) && ft.length > 3) return ev;
+  // a named kind of thing that is itself the subject, at the start of the sentence ("The polio vaccine, developed by
+  // Dr. Jonas Salk, is declared safe"): it stays, when it is more than one word and not an office
+  if (first.concept && !OFFICE.test(first.p.description || '') && !OFFICE_TITLE.test(bare(first.p.title)) && ft.split(' ').length > 1 &&
+      (' ' + norm(text).split(' ').slice(0, 6).join(' ') + ' ').includes(' ' + ft + ' ')) return ev;
   // a general page whose name is part of another linked page's ("Dreadnought" → "HMS Dreadnought (1906)",
   // "Space Shuttle" → "Space Shuttle Columbia"): the specific one
-  const ft = norm(bare(first.p.title));
   if (ft.length > 3 && !first.person) {
-    const longer = rest.find(x => !x.concept && norm(bare(x.p.title)) !== ft && (' ' + norm(bare(x.p.title)) + ' ').includes(' ' + ft + ' '));
+    const own = x => norm(bare(x.p.title).replace(/,.*$/, ''));                        // "Marin County, California" is not a kind of California
+    const longer = rest.find(x => !x.concept && own(x) !== ft && (' ' + own(x) + ' ').includes(' ' + ft + ' '));
     if (longer && !(first.place && ABOUT_PLACE.test(text))) return moveTo(longer);
   }
   // a capital standing for its country ("Following a request from Ankara…"), when the country is linked too
@@ -105,6 +121,10 @@ function withMainPage(ev) {
   // an idea, an office, a kind of thing or a calendar year first ("Patent", "Prime Minister of the United Kingdom",
   // "Submarine", "AD 69"): the person or thing the sentence names goes first. Something founded or opened can be a place.
   if (first.concept) {
+    // an article about the event itself, dated to its year ("1964 murders of activists in Mississippi"): before any person
+    const year = parseInt(ev.year, 10);
+    const eventPage = rest.filter(x => specificThing(x) && year && new RegExp(`\\b${year}\\b`).test(x.p.description || '') && EVENT_WORD.test(`${bare(x.p.title)} ${x.p.description || ''}`)).sort(byScore)[0];
+    if (eventPage) return moveTo(eventPage);
     const opening = ABOUT_OPENING.test(text);
     const cands = rest.filter(x => named(x) && !x.concept && (!x.place || opening));
     const pick = cands.filter(x => opening && x.place)[0] || cands.filter(x => !x.place).sort(byScore)[0];
@@ -126,6 +146,10 @@ function withMainPage(ev) {
   // a famous person first, when the sentence is about a thing they ordered, made or changed ("Hitler signs the order to
   // develop the V-2 rocket", "Wilson … completing the Panama Canal"): that thing's article is the event's
   if (first.person) {
+    // "Tsar Peter the Great founds the city of Saint Petersburg": the city's story
+    if (/\b(founds|founded|establishes|dedicates|rebuil\w*|renames)\b[^.]*\b(city|town|capital|port|fortress|colony)\b/i.test(text)) {
+      const town = rest.find(x => x.place && named(x)); if (town) return moveTo(town);
+    }
     const thing = rest.find(x => !x.person && !x.concept && named(x) && THING.test(`${bare(x.p.title)} ${x.p.description || ''}`) && !isPlace({ description: x.p.description }));
     if (thing) return moveTo(thing);
     const best = rest.filter(x => x.s >= 4 && specificThing(x)).sort(byScore)[0];
@@ -135,6 +159,7 @@ function withMainPage(ev) {
     if (other) return moveTo(other);
     return ev;
   }
+  if (first.place && ABOUT_PLACE.test(text)) return ev;                                // "Mobile, Alabama, falls to the Union Army"
   const best = rest.filter(x => x.s >= 3 && specificThing(x)).sort(byScore)[0];
   if (best && best.s >= first.s + 2) return moveTo(best);
   // a country, a city or a colony first: the specific thing the sentence is about (the Buenos Aires Convention, the

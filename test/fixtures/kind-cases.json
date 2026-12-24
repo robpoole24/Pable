@@ -1,38 +1,374 @@
-[{"want":"politics","text":"Pakistan joins the United Nations.","title":"Pakistan","description":"Country in South Asia"},
-{"want":"politics","text":"Qatar becomes an independent state.","title":"Qatar","description":"Country in West Asia"},
-{"want":"politics","text":"Kenya declares independence from Great Britain.","title":"Kenya","description":"Country in East Africa"},
-{"want":"politics","text":"Mississippi becomes the 20th U.S. state.","title":"Mississippi","description":"U.S. state"},
-{"want":"politics","text":"Greenland assumes self-rule.","title":"Greenland","description":"Autonomous territory of Denmark"},
-{"want":"politics","text":"The United States Supreme Court releases its decision in Bush v. Gore.","title":"Bush_v._Gore","description":"2000 United States Supreme Court case"},
-{"want":"politics","text":"Ras Al Khaimah joins the United Arab Emirates, now making up seven emirates.","title":"Ras_Al_Khaimah","description":"Emirate"},
-{"want":"politics","text":"The Republican Party of the United States held its first convention in Jackson, Michigan.","title":"Republican_Party_(United_States)","description":"Political party in the United States"},
-{"want":"politics","text":"Abiding by the Munich Agreement, Czechoslovakia completes its withdrawal from the Sudetenland.","title":"Munich_Agreement","description":"1938 agreement"},
-{"want":"politics","text":"The European Union's Veterinarian Committee bans the export of British beef and its by-products as a result of mad cow disease.","title":"European_Union","description":"Supranational political and economic union"},
-{"want":"openings","text":"The Hoover Dam, astride the border between the U.S. states of Arizona and Nevada, is dedicated.","title":"Hoover_Dam","description":"Dam in Nevada and Arizona, US"},
-{"want":"openings","text":"The opening of the reservoir of the Aswan Dam in Egypt.","title":"Aswan_Low_Dam","description":"Dam in Egypt"},
-{"want":"openings","text":"Hong Kong International Airport opens in Chek Lap Kok, Hong Kong, replacing Kai Tak Airport.","title":"Hong_Kong_International_Airport","description":"Airport in Hong Kong"},
-{"want":"openings","text":"Halifax, Nova Scotia, is founded.","title":"Halifax,_Nova_Scotia","description":"Canadian provincial capital"},
-{"want":"openings","text":"The city of Munich is founded by Henry the Lion on the banks of the river Isar.","title":"Henry_the_Lion","description":"Duke of Saxony and Bavaria"},
-{"want":"culture","text":"Paul McCartney announces that he is leaving The Beatles for personal and professional reasons.","title":"Paul_McCartney","description":"English musician and songwriter (born 1942)"},
-{"want":"culture","text":"John Lennon and Paul McCartney meet for the first time, as teenagers at Woolton Fete, three years before forming the Beatles.","title":"John_Lennon","description":"English musician and activist (1940–1980)"},
-{"want":"culture","text":"Pennsylvania becomes the first (and only) state of the United States to celebrate Flag Day officially as a state holiday.","title":"Flag_Day_(United_States)","description":"Holiday commemorating the adoption of the national flag"},
-{"want":"culture","text":"Selma Lagerlöf becomes the first female writer to receive the Nobel Prize in Literature.","title":"Selma_Lagerlöf","description":"Swedish author (1858–1940)"},
-{"want":"culture","text":"Rockstar Games releases Grand Theft Auto: San Andreas for the PlayStation 2 in North America.","title":"Grand_Theft_Auto:_San_Andreas","description":"2004 video game"},
-{"want":"science","text":"Charles Babbage proposes a difference engine in a paper to the Royal Astronomical Society.","title":"Charles_Babbage","description":"English mathematician (1791–1871)"},
-{"want":"science","text":"Grigori Perelman is awarded the Fields Medal for his proof of the Poincaré conjecture in mathematics.","title":"Grigori_Perelman","description":"Russian mathematician"},
-{"want":"science","text":"Microsoft made a public release of Windows 8 and made it available on new PCs.","title":"Windows_8","description":"2012 Microsoft operating system version"},
-{"want":"science","text":"SpaceShipOne becomes the first privately funded spaceplane to achieve spaceflight.","title":"SpaceShipOne","description":"American experimental spaceplane"},
-{"want":"science","text":"Space Race: The Soyuz 3 mission achieves the first Soviet space rendezvous.","title":"Soyuz_3","description":"Crewed flight of the Soyuz programme"},
-{"want":"science","text":"Pan American Airways makes the first commercial flight of the Boeing 707 from New York City to Paris.","title":"Boeing_707","description":"Four-engined single-aisle airliner family"},
-{"want":"science","text":"At Gresham College, twelve men, including Christopher Wren and Robert Boyle, decide to found what is later known as the Royal Society.","title":"Royal_Society","description":"British learned society"},
-{"want":"politics","text":"The League of Nations admits Germany.","title":"League_of_Nations","description":"Intergovernmental organisation (1920–1946)"},
-{"want":"religion","text":"Martin Luther burns his copy of the papal bull Exsurge Domine outside Wittenberg's Elster Gate.","title":"Martin_Luther","description":"German priest, theologian and author (1483–1546)"},
-{"want":"religion","text":"The Vatican announces the abolition of the Index Librorum Prohibitorum.","title":"Roman_Curia","description":"Administrative institution of the Holy See"},
-{"want":"war","text":"ISIL is defeated in Iraq.","title":"Islamic_State","description":"Salafi jihadist militant organisation"},
-{"want":"war","text":"Skanderbeg and his forces liberate Kruja in central Albania and raise the Albanian flag.","title":"Skanderbeg","description":"Albanian warlord"},
-{"want":"war","text":"Seven hundred and twenty-eight Polish political prisoners from Tarnów become the first inmates of Auschwitz.","title":"Auschwitz_concentration_camp","description":"Nazi concentration camp in Poland (1940–1945)"},
-{"want":"disaster","text":"Texas' worst energy infrastructure failure, the 2021 Texas power crisis, starts.","title":"2021_Texas_power_crisis","description":"Energy crisis in Texas"},
-{"want":"crime","text":"The St Scholastica Day riot breaks out in Oxford, England, leaving 63 scholars dead.","title":"St_Scholastica_Day_riot","description":"1355 riot in Oxford"},
-{"want":"politics","text":"Nazi Germany begins expulsions of 18,000 Polish Jews.","title":"Nazi_Germany","description":"German state from 1933 to 1945"},
-{"want":"sports","text":"Notts County F.C. is founded in Nottingham, England.","title":"Notts_County_F.C.","description":"Association football club in Nottingham, England"},
-{"want":"openings","text":"Park MGM opens.","title":"Park_MGM","description":"Casino hotel in Paradise, Nevada"}]
+[
+{
+"want": "politics",
+"text": "Pakistan joins the United Nations.",
+"title": "Pakistan",
+"description": "Country in South Asia"
+},
+{
+"want": "politics",
+"text": "Qatar becomes an independent state.",
+"title": "Qatar",
+"description": "Country in West Asia"
+},
+{
+"want": "politics",
+"text": "Kenya declares independence from Great Britain.",
+"title": "Kenya",
+"description": "Country in East Africa"
+},
+{
+"want": "politics",
+"text": "Mississippi becomes the 20th U.S. state.",
+"title": "Mississippi",
+"description": "U.S. state"
+},
+{
+"want": "politics",
+"text": "Greenland assumes self-rule.",
+"title": "Greenland",
+"description": "Autonomous territory of Denmark"
+},
+{
+"want": "politics",
+"text": "The United States Supreme Court releases its decision in Bush v. Gore.",
+"title": "Bush_v._Gore",
+"description": "2000 United States Supreme Court case"
+},
+{
+"want": "politics",
+"text": "Ras Al Khaimah joins the United Arab Emirates, now making up seven emirates.",
+"title": "Ras_Al_Khaimah",
+"description": "Emirate"
+},
+{
+"want": "politics",
+"text": "The Republican Party of the United States held its first convention in Jackson, Michigan.",
+"title": "Republican_Party_(United_States)",
+"description": "Political party in the United States"
+},
+{
+"want": "politics",
+"text": "Abiding by the Munich Agreement, Czechoslovakia completes its withdrawal from the Sudetenland.",
+"title": "Munich_Agreement",
+"description": "1938 agreement"
+},
+{
+"want": "politics",
+"text": "The European Union's Veterinarian Committee bans the export of British beef and its by-products as a result of mad cow disease.",
+"title": "European_Union",
+"description": "Supranational political and economic union"
+},
+{
+"want": "openings",
+"text": "The Hoover Dam, astride the border between the U.S. states of Arizona and Nevada, is dedicated.",
+"title": "Hoover_Dam",
+"description": "Dam in Nevada and Arizona, US"
+},
+{
+"want": "openings",
+"text": "The opening of the reservoir of the Aswan Dam in Egypt.",
+"title": "Aswan_Low_Dam",
+"description": "Dam in Egypt"
+},
+{
+"want": "openings",
+"text": "Hong Kong International Airport opens in Chek Lap Kok, Hong Kong, replacing Kai Tak Airport.",
+"title": "Hong_Kong_International_Airport",
+"description": "Airport in Hong Kong"
+},
+{
+"want": "openings",
+"text": "Halifax, Nova Scotia, is founded.",
+"title": "Halifax,_Nova_Scotia",
+"description": "Canadian provincial capital"
+},
+{
+"want": "openings",
+"text": "The city of Munich is founded by Henry the Lion on the banks of the river Isar.",
+"title": "Henry_the_Lion",
+"description": "Duke of Saxony and Bavaria"
+},
+{
+"want": "culture",
+"text": "Paul McCartney announces that he is leaving The Beatles for personal and professional reasons.",
+"title": "Paul_McCartney",
+"description": "English musician and songwriter (born 1942)"
+},
+{
+"want": "culture",
+"text": "John Lennon and Paul McCartney meet for the first time, as teenagers at Woolton Fete, three years before forming the Beatles.",
+"title": "John_Lennon",
+"description": "English musician and activist (1940–1980)"
+},
+{
+"want": "culture",
+"text": "Pennsylvania becomes the first (and only) state of the United States to celebrate Flag Day officially as a state holiday.",
+"title": "Flag_Day_(United_States)",
+"description": "Holiday commemorating the adoption of the national flag"
+},
+{
+"want": "culture",
+"text": "Selma Lagerlöf becomes the first female writer to receive the Nobel Prize in Literature.",
+"title": "Selma_Lagerlöf",
+"description": "Swedish author (1858–1940)"
+},
+{
+"want": "culture",
+"text": "Rockstar Games releases Grand Theft Auto: San Andreas for the PlayStation 2 in North America.",
+"title": "Grand_Theft_Auto:_San_Andreas",
+"description": "2004 video game"
+},
+{
+"want": "science",
+"text": "Charles Babbage proposes a difference engine in a paper to the Royal Astronomical Society.",
+"title": "Charles_Babbage",
+"description": "English mathematician (1791–1871)"
+},
+{
+"want": "science",
+"text": "Grigori Perelman is awarded the Fields Medal for his proof of the Poincaré conjecture in mathematics.",
+"title": "Grigori_Perelman",
+"description": "Russian mathematician"
+},
+{
+"want": "science",
+"text": "Microsoft made a public release of Windows 8 and made it available on new PCs.",
+"title": "Windows_8",
+"description": "2012 Microsoft operating system version"
+},
+{
+"want": "science",
+"text": "SpaceShipOne becomes the first privately funded spaceplane to achieve spaceflight.",
+"title": "SpaceShipOne",
+"description": "American experimental spaceplane"
+},
+{
+"want": "science",
+"text": "Space Race: The Soyuz 3 mission achieves the first Soviet space rendezvous.",
+"title": "Soyuz_3",
+"description": "Crewed flight of the Soyuz programme"
+},
+{
+"want": "science",
+"text": "Pan American Airways makes the first commercial flight of the Boeing 707 from New York City to Paris.",
+"title": "Boeing_707",
+"description": "Four-engined single-aisle airliner family"
+},
+{
+"want": "science",
+"text": "At Gresham College, twelve men, including Christopher Wren and Robert Boyle, decide to found what is later known as the Royal Society.",
+"title": "Royal_Society",
+"description": "British learned society"
+},
+{
+"want": "politics",
+"text": "The League of Nations admits Germany.",
+"title": "League_of_Nations",
+"description": "Intergovernmental organisation (1920–1946)"
+},
+{
+"want": "religion",
+"text": "Martin Luther burns his copy of the papal bull Exsurge Domine outside Wittenberg's Elster Gate.",
+"title": "Martin_Luther",
+"description": "German priest, theologian and author (1483–1546)"
+},
+{
+"want": "religion",
+"text": "The Vatican announces the abolition of the Index Librorum Prohibitorum.",
+"title": "Roman_Curia",
+"description": "Administrative institution of the Holy See"
+},
+{
+"want": "war",
+"text": "ISIL is defeated in Iraq.",
+"title": "Islamic_State",
+"description": "Salafi jihadist militant organisation"
+},
+{
+"want": "war",
+"text": "Skanderbeg and his forces liberate Kruja in central Albania and raise the Albanian flag.",
+"title": "Skanderbeg",
+"description": "Albanian warlord"
+},
+{
+"want": "war",
+"text": "Seven hundred and twenty-eight Polish political prisoners from Tarnów become the first inmates of Auschwitz.",
+"title": "Auschwitz_concentration_camp",
+"description": "Nazi concentration camp in Poland (1940–1945)"
+},
+{
+"want": "disaster",
+"text": "Texas' worst energy infrastructure failure, the 2021 Texas power crisis, starts.",
+"title": "2021_Texas_power_crisis",
+"description": "Energy crisis in Texas"
+},
+{
+"want": "crime",
+"text": "The St Scholastica Day riot breaks out in Oxford, England, leaving 63 scholars dead.",
+"title": "St_Scholastica_Day_riot",
+"description": "1355 riot in Oxford"
+},
+{
+"want": "politics",
+"text": "Nazi Germany begins expulsions of 18,000 Polish Jews.",
+"title": "Nazi_Germany",
+"description": "German state from 1933 to 1945"
+},
+{
+"want": "sports",
+"text": "Notts County F.C. is founded in Nottingham, England.",
+"title": "Notts_County_F.C.",
+"description": "Association football club in Nottingham, England"
+},
+{
+"want": "openings",
+"text": "Park MGM opens.",
+"title": "Park_MGM",
+"description": "Casino hotel in Paradise, Nevada"
+},
+{
+"want": "politics",
+"text": "The Cuban Missile Crisis ends and Premier Nikita Khrushchev orders the removal of Soviet missiles from Cuba.",
+"title": "Cuban_Missile_Crisis",
+"description": "1962 confrontation between the US and USSR"
+},
+{
+"want": "science",
+"text": "The Ford Motor Company ceases manufacture of the Ford Model T and begins to retool plants to make the Ford Model A.",
+"title": "Ford_Model_T",
+"description": "American car (1908–1927)"
+},
+{
+"want": "science",
+"text": "Jean-François Champollion officially informs the Académie des Inscriptions et Belles Lettres in France that he has deciphered the Rosetta Stone.",
+"title": "Rosetta_Stone",
+"description": "Egyptian stele with three versions of a 196 BC decree"
+},
+{
+"want": "politics",
+"text": "Zimbabwe officially abandons the Zimbabwean dollar as its official currency.",
+"title": "Zimbabwean_dollar_(1980–2009)",
+"description": "Currency of Zimbabwe from 1980 to 2009"
+},
+{
+"want": "politics",
+"text": "North Dakota and South Dakota are admitted as the 39th and 40th U.S. states.",
+"title": "North_Dakota",
+"description": "U.S. state"
+},
+{
+"want": "religion",
+"text": "Kali Yuga, the fourth and final yuga of Hinduism, starts with the death of Krishna.",
+"title": "Yuga",
+"description": "Age or era in Hinduism"
+},
+{
+"want": "politics",
+"text": "North Macedonia becomes the 30th member of NATO.",
+"title": "North_Macedonia",
+"description": "Country in Southeastern Europe"
+},
+{
+"want": "politics",
+"text": "The United States begins broadcasting anti-Castro propaganda to Cuba on TV Martí.",
+"title": "Cuba",
+"description": "Country in the Caribbean"
+},
+{
+"want": "politics",
+"text": "Nikita Khrushchev becomes Chairman of the Council of Ministers of the Soviet Union.",
+"title": "Nikita_Khrushchev",
+"description": "Leader of the Soviet Union from 1953 to 1964"
+},
+{
+"want": "politics",
+"text": "Soviet leader Mikhail Gorbachev arrives in Havana, Cuba, to meet with Fidel Castro in an attempt to mend strained relations.",
+"title": "Mikhail_Gorbachev",
+"description": "Leader of the Soviet Union from 1985 to 1991"
+},
+{
+"want": "politics",
+"text": "The National League for Democracy is formed by Aung San Suu Kyi and others to fight dictatorship in Myanmar.",
+"title": "Aung_San_Suu_Kyi",
+"description": "Burmese politician (born 1945)"
+},
+{
+"want": "politics",
+"text": "The Tisza Party, led by Péter Magyar wins the 2026 Hungarian parliamentary election, defeating Viktor Orbán's Fidesz.",
+"title": "2026_Hungarian_parliamentary_election",
+"description": ""
+},
+{
+"want": "politics",
+"text": "The Balfour Declaration proclaims British support for the establishment in Palestine of a national home for the Jewish people.",
+"title": "Balfour_Declaration",
+"description": "British government statement of 1917"
+},
+{
+"want": "openings",
+"text": "Tsar Peter the Great founds the city of Saint Petersburg.",
+"title": "Saint_Petersburg",
+"description": "Second-largest city in Russia"
+},
+{
+"want": "politics",
+"text": "David Cameron takes office as Prime Minister of the United Kingdom as the Conservatives and Liberal Democrats form a coalition.",
+"title": "David_Cameron",
+"description": "Prime Minister of the United Kingdom from 2010 to 2016"
+},
+{
+"want": "politics",
+"text": "The Royal Canadian Mounted Police fire a volley into a crowd of unemployed war veterans, killing two, during the Winnipeg general strike.",
+"title": "Winnipeg_general_strike",
+"description": "1919 strike in Canada"
+},
+{
+"want": "culture",
+"text": "The original production of Tim Rice and Andrew Lloyd Webber's musical, Evita, based on the life of Eva Perón, opens in London.",
+"title": "Evita_(musical)",
+"description": "1978 musical by Lloyd Webber and Rice"
+},
+{
+"want": "openings",
+"text": "The RMS Titanic is launched in Belfast, Northern Ireland.",
+"title": "Titanic",
+"description": "British passenger liner that sank in 1912"
+},
+{
+"want": "science",
+"text": "The strongest surface wind gust in the world at the time of 231 mph, is measured on the summit of Mount Washington.",
+"title": "Mount_Washington",
+"description": "Highest mountain in the Northeastern US"
+},
+{
+"want": "politics",
+"text": "In accordance with the Uniform Monday Holiday Act passed by the U.S. Congress in 1968, observation of Memorial Day moves to the last Monday in May.",
+"title": "Uniform_Monday_Holiday_Act",
+"description": "1968 United States law regarding federal holidays"
+},
+{
+"want": "science",
+"text": "In California, designer Howard Hughes performs the maiden (and only) flight of the Hughes H-4 Hercules.",
+"title": "Hughes_H-4_Hercules",
+"description": "American World War II heavy flying boat"
+},
+{
+"want": "politics",
+"text": "Norman Morrison, a 31-year-old Quaker, sets himself on fire in front of the river entrance to the Pentagon to protest the Vietnam War.",
+"title": "Norman_Morrison",
+"description": "American anti–Vietnam War protester (1933–1965)"
+},
+{
+"want": "religion",
+"text": "Election of pope Donus following the death of pope Adeodatus II some months prior.",
+"title": "Pope_Donus",
+"description": "Head of the Catholic Church from 676 to 678"
+},
+{
+"want": "science",
+"text": "While studying photographs taken in January, Clyde Tombaugh discovers Pluto.",
+"title": "Pluto",
+"description": "Largest dwarf planet in the Solar System"
+}
+]

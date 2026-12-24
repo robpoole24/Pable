@@ -47,8 +47,9 @@ async function api(p, opts = {}) {
   const days = daysFromArgs();
   if (!days.length) { console.log('Which days? e.g.  npm run preview -- 07-20 12-07   or   npm run preview -- --random 2'); process.exit(1); }
   console.log(`Previewing ${days.join(', ')} on ${BASE}\n`);
-  const summary = [], allFlags = [];
-  for (const day of days) {
+  const summary = [], allFlags = [], retried = new Set();
+  for (let n = 0; n < days.length; n++) {
+    const day = days[n];
     // wait for any build already running (the nightly one, or another preview)
     for (;;) {
       const r = await api(`/api/preview/build?day=${day}${EVENTS_ONLY ? '&events=1' : ''}`, { method: 'POST' });
@@ -65,7 +66,9 @@ async function api(p, opts = {}) {
       process.stdout.write(`  ${day}: ${st.phase} ${st.total ? `${st.done}/${st.total}` : ''} ${(st.last || '').slice(0, 40).padEnd(40)} ${Math.round((Date.now() - t0) / 60000)} min   \r`);
       if (!st.running) break;
     }
-    console.log(`\n  ${day}: ${st.phase}${st.error ? ' — ' + st.error : ''} in ${Math.round((Date.now() - t0) / 60000)} min, ${st.youtubeUnits ?? '?'} YouTube units (today ${st.youtubeToday ?? '?'} of 8,000)\n`);
+    console.log(`\n  ${day}: ${st.phase}${st.error ? ' — ' + st.error : ''} in ${Math.round((Date.now() - t0) / 60000)} min, ${st.youtubeUnits ?? '?'} YouTube units (today ${st.youtubeToday ?? '?'} of ${st.youtubeBudget ? st.youtubeBudget.toLocaleString() : '?'})\n`);
+    // Wikipedia was busy (429): wait a minute and build the day once more, at the end of the list
+    if (st.phase !== 'done' && /\b429\b/.test(st.error || '') && !retried.has(day)) { retried.add(day); days.push(day); console.log(`  ${day}: Wikipedia was busy, will try again at the end\n`); await sleep(60000); continue; }
     if (st.phase !== 'done') { summary.push(`${day}: ${st.phase}`); continue; }
     if (EVENTS_ONLY) {
       const { report, flags } = await eventsReport(day);
@@ -107,7 +110,7 @@ async function eventsReport(day) {
     kinds[e.kind] = (kinds[e.kind] || 0) + 1;
     const f = [];
     const sent = String(e.text || '').replace(/^[^:]{3,60}:\s+/, '');
-    if (isPlace(p) && !ABOUT_PLACE.test(sent)) f.push('main article is a place');
+    if (isPlace(p) && !ABOUT_PLACE.test(sent) && !/\b(opens|opened|is dedicated|is completed|starts broadcasting|is established)\b/i.test(sent)) f.push('main article is a place');
     if (isConcept(p) || /^(\w+ )?(calendar year|decade|century)\b/i.test(desc)) f.push('main article is an idea or a year');
     if (/^list of/i.test(title)) f.push('main article is a list');
     if (WHOLE_WAR.test(title) && !WAR_ITSELF.test(sent)) f.push('main article is a whole war');

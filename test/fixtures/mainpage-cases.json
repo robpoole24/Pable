@@ -584,5 +584,250 @@
 "The Beatles were an English rock band formed in Liverpool in 1960."
 ]
 ]
+},
+{
+"want": "Pluto",
+"year": 1930,
+"text": "While studying photographs taken in January, Clyde Tombaugh discovers Pluto.",
+"pages": [
+[
+"January",
+"1st month in the Julian and Gregorian calendars",
+"January is the first month of the year in the Julian and Gregorian calendars."
+],
+[
+"Clyde_Tombaugh",
+"American astronomer (1906–1997)",
+"Clyde William Tombaugh was an American astronomer and telescope maker, best known for discovering Pluto in 1930."
+],
+[
+"Pluto",
+"Largest dwarf planet in the Solar System",
+"Pluto is a dwarf planet in the Kuiper belt, a ring of bodies beyond the orbit of Neptune."
+]
+]
+},
+{
+"want": "Polio_vaccine",
+"year": 1955,
+"text": "The polio vaccine, developed by Dr. Jonas Salk, is declared safe and effective.",
+"pages": [
+[
+"Polio_vaccine",
+"Vaccine to prevent poliomyelitis",
+"Polio vaccine is a vaccine used to prevent poliomyelitis (polio)."
+],
+[
+"Jonas_Salk",
+"American inventor of the polio vaccine (1914–1995)",
+"Jonas Edward Salk was an American virologist and medical researcher who developed one of the first successful polio vaccines."
+]
+]
+},
+{
+"want": "Shanghai_massacre",
+"year": 1927,
+"text": "Shanghai massacre of 1927: Chiang Kai-shek orders the Chinese Communist Party members executed in Shanghai, ending the First United Front.",
+"pages": [
+[
+"Shanghai_massacre",
+"Massacre on 12 April 1927",
+"The Shanghai massacre of 12 April 1927 was the violent suppression of Chinese Communist Party organizations in Shanghai by forces supporting General Chiang Kai-shek."
+],
+[
+"Chiang_Kai-shek",
+"Leader of the Republic of China from 1928 to 1975",
+"Generalissimo Chiang Kai-shek was a Chinese military commander, revolutionary, and statesman."
+],
+[
+"Chinese_Communist_Party",
+"Governing party of the People's Republic of China",
+"The Communist Party of China is the founding and sole governing party of the People's Republic of China. Founded in 1921."
+],
+[
+"First_United_Front",
+"1924–27 alliance between the Chinese Communist Party and the Kuomintang",
+"The First United Front was an alliance formed in 1923 and dissolved in 1927 to end warlordism in China."
+]
+]
+},
+{
+"want": "Mobile,_Alabama",
+"year": 1865,
+"text": "American Civil War: Mobile, Alabama, falls to the Union Army.",
+"pages": [
+[
+"Mobile,_Alabama",
+"City in Alabama, United States",
+"Mobile is a city and the county seat of Mobile County, Alabama, United States."
+],
+[
+"Union_(American_Civil_War)",
+"US federal government from 1861 to 1865",
+"The Union is a term used to refer to the federal government and loyal states of the United States during the American Civil War."
+]
+]
+},
+{
+"want": "Golden_Gate_Bridge",
+"year": 1937,
+"text": "In California, the Golden Gate Bridge opens to pedestrian traffic, creating a vital link between San Francisco and Marin County, California.",
+"pages": [
+[
+"California",
+"U.S. state",
+"California is a state in the Western United States."
+],
+[
+"Golden_Gate_Bridge",
+"Bridge in the San Francisco Bay Area",
+"The San Francisco Golden Gate Bridge is a suspension bridge spanning the Golden Gate."
+],
+[
+"San_Francisco",
+"City and county in California, US",
+"San Francisco is the 17th-largest major city in the United States."
+],
+[
+"Marin_County,_California",
+"County in California, United States",
+"Marin County is a county located in the San Francisco Bay Area."
+]
+]
+},
+{
+"want": "Saint_Petersburg",
+"year": 1703,
+"text": "Tsar Peter the Great founds the city of Saint Petersburg.",
+"pages": [
+[
+"Peter_the_Great",
+"Tsar of Russia from 1682 to 1725",
+"Peter I, known by the epithet the Great, was the tsar of all Russia from 1682 to 1721."
+],
+[
+"Saint_Petersburg",
+"Second-largest city in Russia",
+"Saint Petersburg, formerly known as Petrograd and then Leningrad, is the second-largest city in Russia."
+]
+]
+},
+{
+"want": "Jiang_Zemin",
+"year": 1993,
+"text": "Jiang Zemin is appointed President of China.",
+"pages": [
+[
+"Jiang_Zemin",
+"Leader of China from 1989 to 2002",
+"Jiang Zemin was a Chinese politician who served as the president of China from 1993 to 2003."
+],
+[
+"President_of_China",
+"State representative of the People's Republic of China",
+"The president of the People's Republic of China is the state representative of the People's Republic of China. Since 1993, the post has been concurrently held by the general secretary."
+]
+]
+},
+{
+"want": "The_Holocaust",
+"year": 1942,
+"text": "The Holocaust: Nazi Germany and Vichy France begin the deportation of 65,000 Jews from Drancy internment camp to German extermination camps.",
+"pages": [
+[
+"The_Holocaust",
+"Genocide of European Jews by Nazi Germany",
+"The Holocaust was the genocide of European Jews during World War II. From 1941 to 1945, Nazi Germany murdered around six million Jews."
+],
+[
+"Nazi_Germany",
+"German state from 1933 to 1945",
+"Nazi Germany was the German state between 1933 and 1945."
+],
+[
+"Vichy_France",
+"Collaborationist regime in France (1940–1944)",
+"Vichy France was a French rump state headed by Marshal Philippe Pétain."
+],
+[
+"Drancy_internment_camp",
+"Internment camp for Jews in occupied France during World War II",
+"Drancy internment camp was an assembly and detention camp for confining Jews."
+],
+[
+"Extermination_camp",
+"Nazi death camps established to systematically murder",
+"Nazi Germany used six extermination camps."
+]
+]
+},
+{
+"want": "Murders_of_Chaney,_Goodman,_and_Schwerner",
+"year": 1964,
+"text": "Three civil rights workers, Andrew Goodman, James Chaney and Michael Schwerner, are murdered in Neshoba County, Mississippi, United States, by members of the Ku Klux Klan.",
+"pages": [
+[
+"Civil_rights_movement",
+"1954–1968 U.S. social movement",
+"The civil rights movement was a social movement in the United States from 1954 to 1968."
+],
+[
+"Andrew_Goodman_(activist)",
+"American civil rights activist and murder victim (1943–1964)",
+"Andrew Goodman was one of three civil rights workers murdered in Philadelphia, Mississippi, by members of the Ku Klux Klan in 1964."
+],
+[
+"James_Chaney",
+"American civil rights activist and murder victim (1943–1964)",
+"James Earl Chaney was murdered on June 21, 1964."
+],
+[
+"Michael_Schwerner",
+"American civil rights activist and murder victim (1939–1964)",
+"Michael Henry Schwerner was an American civil-rights activist."
+],
+[
+"Murders_of_Chaney,_Goodman,_and_Schwerner",
+"1964 murders of activists in Mississippi, US",
+"On June 21, 1964, three civil rights movement activists were murdered in Neshoba County, Mississippi."
+],
+[
+"Neshoba_County,_Mississippi",
+"County in Mississippi, United States",
+"Neshoba County is a county located in the central part of the U.S. state of Mississippi."
+],
+[
+"Ku_Klux_Klan",
+"American white supremacist hate group",
+"The Ku Klux Klan is an American hate group."
+]
+]
+},
+{
+"want": "Byzantium",
+"year": 330,
+"text": "Constantine the Great dedicates the much-expanded and rebuilt city of Byzantium, changing its name to New Rome and declaring it the new capital of the Eastern Roman Empire.",
+"pages": [
+[
+"Constantine_the_Great",
+"Roman emperor from 306 to 337",
+"Constantine I was a Roman emperor from AD 306 to 337."
+],
+[
+"Byzantium",
+"Ancient Greek city, forerunner of Constantinople",
+"Byzantium was an ancient Greek city that became known as Constantinople."
+],
+[
+"Constantinople",
+"Capital of the Byzantine and Ottoman Empires",
+"Constantinople was the capital of the Roman Empire and Byzantine Empire from 330 until 1453."
+],
+[
+"Byzantine_Empire",
+"Continuation of the Roman Empire (330–1453)",
+"The Byzantine Empire was the continuation of the Eastern part of the Roman Empire."
+]
+]
 }
 ]
