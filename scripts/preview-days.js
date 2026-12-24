@@ -93,9 +93,10 @@ async function api(p, opts = {}) {
 })().catch(e => { console.error(e); process.exit(1); });
 
 // ── Events-only report: the day's 20 events, their main article and kind, and anything that looks wrong ──
-const PLACEISH = /\b(country|sovereign state|u\.?s\.? state|state of|province|capital|city|town|village|municipality|island|region|territory|county|district|lake|sea|ocean|river|mountain|continent)\b/i;
-const CONCEPTISH = /\b(philosophy|ideology|movement|religion|doctrine|concept|theory|genre|method of|system of|type of|form of|legal concept|agreement between nations|calendar year|decade|century|holiday)\b/i;
+// The same tests the server uses to choose the main article, so the report and the server agree on what a place or an idea is
+const { isPlace, isConcept, ABOUT_PLACE } = require('../mainpage');
 const WHOLE_WAR = /^(world war (i|ii)|cold war|(\w+ ){0,3}(war|wars|revolution)|(war|wars) of (the )?.{3,40}|napoleonic wars)$/i;
+const WAR_ITSELF = /\b(begins|began|breaks out|outbreak|ends|ended|declares? war|declaration of war|armistice|surrenders?|ceasefire|peace treaty|treaty of)\b/i;
 async function eventsReport(day) {
   const r = await fetch(`${BASE}/api/events/today?day=${day}`, { timeout: 60000 });
   const evs = (await r.json()).slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
@@ -105,14 +106,16 @@ async function eventsReport(day) {
     const p = e.pages?.[0] || {}, title = String(p.title || '').replace(/_/g, ' '), desc = p.description || '';
     kinds[e.kind] = (kinds[e.kind] || 0) + 1;
     const f = [];
-    if (PLACEISH.test(desc)) f.push('main article is a place');
-    if (CONCEPTISH.test(desc)) f.push('main article is an idea or a year');
+    const sent = String(e.text || '').replace(/^[^:]{3,60}:\s+/, '');
+    if (isPlace(p) && !ABOUT_PLACE.test(sent)) f.push('main article is a place');
+    if (isConcept(p) || /^(\w+ )?(calendar year|decade|century)\b/i.test(desc)) f.push('main article is an idea or a year');
     if (/^list of/i.test(title)) f.push('main article is a list');
-    if (WHOLE_WAR.test(title)) f.push('main article is a whole war');
+    if (WHOLE_WAR.test(title) && !WAR_ITSELF.test(sent)) f.push('main article is a whole war');
     if (e.kind === 'other') f.push('kind not recognised');
     const name = title.replace(/\s*\([^)]*\)$/, '').toLowerCase();
     const sentence = String(e.text || '').toLowerCase();
-    if (name.length > 3 && !sentence.includes(name) && !(e.pages || []).slice(1).some(x => sentence.includes(String(x.title || '').replace(/_/g, ' ').replace(/\s*\([^)]*\)$/, '').toLowerCase())) && !e.pick) f.push('sentence never names the main article');
+    const words = name.split(/[^a-z\u00c0-\u024f]+/).filter(w => w.length >= 5);
+    if (name.length > 3 && !sentence.includes(name) && !words.some(w => sentence.includes(w)) && !(e.pages || []).slice(1).some(x => sentence.includes(String(x.title || '').replace(/_/g, ' ').replace(/\s*\([^)]*\)$/, '').toLowerCase())) && !e.pick) f.push('sentence never names the main article');
     lines.push(`${String((e.rank ?? 0) + 1).padStart(2)}  ${String(e.year).padStart(4)}  ${(e.kind || '?').padEnd(11)} ${String(e.impact?.score ?? '–').padStart(6)}  ${title}${e.mainPageMovedFrom ? `  (moved from ${e.mainPageMovedFrom})` : ''}${e.pick ? '  ★' : ''}`);
     lines.push(`                              ${desc.slice(0, 70)}`);
     lines.push(`                              “${String(e.text || '').slice(0, 110)}”`);

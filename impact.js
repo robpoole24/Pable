@@ -10,6 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 const fetch = require('node-fetch');
+const { isPerson } = require('./mainpage');
 
 // Wikimedia asks for a contact in the User-Agent; set PABLE_CONTACT on the server if you want one sent.
 const UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
@@ -94,6 +95,7 @@ async function languageCounts(titles, get = getJSON) {
 }
 
 // Blend: 12·log10(views) ≈ 60 at 100k readers/yr, 72 at 1M;  0.4·languages ≈ 40 at 100 editions
+const PERSON_CAP = 125;   // ≈ 1M readers a year and 120 languages: past that, more fame says nothing about the event
 const blend = (views, langs) => 12 * Math.log10((views || 0) + 1) + 0.4 * Math.min(langs || 0, 200);
 
 // Is the linked article about the EVENT, or about a place / organization / person involved in it?
@@ -109,6 +111,9 @@ const WAR_ITSELF = /\b(begins|began|breaks out|outbreak|ends|ended|declares? war
 function kindFactor(page, evText = '') {
   const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;
   if (WAR_TITLE.test((page?.title || '').replace(/_/g, ' ').trim()) && !WAR_ITSELF.test(String(evText).replace(/^[^:]{3,60}:\s+/, ''))) return 0.45;
+  // a person: their readership is their whole life's (a president's page is read millions of times a year), so one
+  // signing or speech of theirs would top every day they appear on. Counted lower, and capped (see PERSON_CAP).
+  if (page && isPerson(page)) return 0.55;
   if (EVENT_LIKE.test(text)) return 1;
   if (STRUCTURE.test(text)) return 0.85;   // a bridge, ship or building: the event (opening, launch, wreck) is its story
   if (PLACE_OR_ORG.test(page?.description || '')) return 0.5;
@@ -132,8 +137,9 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     if (!a && !b) continue;
     // Main article counts fully; a second linked article adds a little (it is often the place or a person)
     const fa = kindFactor(pageOf(ev, 0), ev.text), fb = kindFactor(pageOf(ev, 1), ev.text);
-    const score = (a ? a.score * fa : 0) + (b ? 0.2 * b.score * fb : 0);
-    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : fa === 0.45 ? 'whole war (backdrop)' : 'person/topic' });
+    const cap = f => f === 0.55 ? PERSON_CAP : Infinity;
+    const score = (a ? Math.min(a.score, cap(fa)) * fa : 0) + (b ? 0.2 * Math.min(b.score, cap(fb)) * fb : 0);
+    out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : fa === 0.45 ? 'whole war (backdrop)' : fa === 0.55 ? 'person' : 'topic' });
   }
   out.diag = { titlesAsked: wanted.length, viewsFound: [...views.values()].filter(v => v != null).length, languagesFound: langs.size, recentErrors: errors.slice(0, 6) };
   return out;

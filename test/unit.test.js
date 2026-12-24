@@ -407,3 +407,25 @@ test('event kinds: a stampede is a disaster; a junta arresting an opposition lea
   assert.equal(kindOf({ text: 'During the Cambodian water festival, a stampede in Koh Pich, Phnom Penh, kills 347 people.', pages: [{ title: 'Phnom_Penh_stampede', description: '2010 crowd crush in Phnom Penh' }] }), 'disaster');
   assert.equal(kindOf({ text: "Burma's ruling junta puts opposition leader Aung San Suu Kyi under house arrest.", pages: [{ title: 'Aung_San_Suu_Kyi', description: 'Burmese politician (born 1945)' }] }), 'politics');
 });
+
+// Real "On this day" entries from the 15-day preview run (Dec 23): the article each event should lead with
+test('main article: the real cases from the 15-day preview run', () => {
+  const { withMainPage } = require('../mainpage');
+  for (const c of require('./fixtures/mainpage-cases.json')) {
+    const ev = withMainPage({ year: c.year, text: c.text, pages: c.pages.map(([title, description, extract]) => ({ title, description, extract })) });
+    assert.equal(ev.pages[0].title, c.want, c.text);
+  }
+});
+
+test('event kinds: the real cases from the 15-day preview run', () => {
+  const { kindOf } = require('../eventkinds');
+  for (const c of require('./fixtures/kind-cases.json'))
+    assert.equal(kindOf({ text: c.text, pages: [{ title: c.title, description: c.description }] }), c.want, c.text);
+});
+
+test('impact: a famous person counts less, and their fame is capped', () => {
+  const { kindFactor } = require('../impact')._test;
+  assert.equal(kindFactor({ title: 'Dwight_D._Eisenhower', description: 'World War II general, U.S. president from 1953 to 1961' }, ''), 0.55);
+  assert.equal(kindFactor({ title: 'Mount_Erebus_disaster', description: '1979 aircraft accident in Antarctica' }, ''), 1);
+  assert.ok(kindFactor({ title: 'Submarine', description: 'Watercraft capable of independent underwater operation' }, '') < 1);
+});
