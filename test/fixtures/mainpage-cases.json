@@ -829,5 +829,245 @@
 "The Byzantine Empire was the continuation of the Eastern part of the Roman Empire."
 ]
 ]
+},
+{
+"want": "SpaceX_COTS_Demo_Flight_1",
+"year": 2010,
+"text": "With the second launch of the Falcon 9, and the first launch of the Dragon, SpaceX becomes the first private company to successfully launch, orbit and recover a spacecraft.",
+"pages": [
+[
+"SpaceX_COTS_Demo_Flight_1",
+"First spaceflight of the SpaceX Dragon spacecraft",
+"SpaceX COTS Demo Flight 1 was the first orbital spaceflight of the Dragon cargo spacecraft, and the second overall flight of the Falcon 9 rocket manufactured by SpaceX."
+],
+[
+"Falcon_9",
+"Partially-reusable medium-lift launch vehicle by SpaceX",
+"Falcon 9 is a partially reusable, two-stage-to-orbit, medium-lift launch vehicle designed and manufactured in the United States by SpaceX. The first Falcon 9 launch was on June 4, 2010."
+],
+[
+"SpaceX_Dragon_1",
+"Partially reusable cargo space capsule",
+"Dragon is a class of fourteen partially reusable cargo spacecraft developed by SpaceX. The spacecraft flew 23 missions between 2010 and 2020."
+],
+[
+"SpaceX",
+"American aerospace and AI conglomerate",
+"Space Exploration Technologies Corp., doing business as SpaceX, is an American conglomerate."
+],
+[
+"Spacecraft",
+"Vehicle or machine designed to fly in space",
+"A spacecraft is a vehicle that is designed to fly and operate in outer space."
+]
+]
+},
+{
+"want": "Michael_Schumacher",
+"year": 2013,
+"text": "Seven-time Formula One champion Michael Schumacher suffers a massive head injury while skiing in the French Alps.",
+"pages": [
+[
+"Formula_One",
+"Motorsport championship held worldwide",
+"Formula One (F1) is the highest class of worldwide racing for open-wheel, single-seater formula racing cars."
+],
+[
+"List_of_Formula_One_World_Drivers'_Champions",
+"",
+"The World Drivers' Championship is presented by the Fédération Internationale de l'Automobile."
+],
+[
+"Michael_Schumacher",
+"German racing driver (born 1969)",
+"Michael Schumacher is a German former racing driver who competed in Formula One from 1991 to 2006 and from 2010 to 2012."
+]
+]
+},
+{
+"want": "Israel–Jordan_peace_treaty",
+"year": 1994,
+"text": "Israel and Jordan sign the Washington Declaration, that formally ends the state of war that had existed between the nations since 1948.",
+"pages": [
+[
+"Jordan",
+"Country in West Asia",
+"Jordan, officially the Hashemite Kingdom of Jordan, is a country in the Southern Levant region of West Asia."
+],
+[
+"Israel–Jordan_peace_treaty",
+"1994 agreement between the State of Israel and the Hashemite Kingdom of Jordan",
+"The Israel–Jordan peace treaty is an agreement that ended the state of war that had existed between the two countries since the 1948 Arab–Israeli War."
+]
+]
+},
+{
+"want": "Crittenden–Johnson_Resolution",
+"year": 1861,
+"text": "American Civil War: The United States Congress passes the Crittenden–Johnson Resolution, stating that the war is being fought to preserve the Union and not to end slavery, in the wake of the defeat at the First Battle of Bull Run.",
+"pages": [
+[
+"American_Civil_War",
+"1861–1865 conflict in the United States",
+"The American Civil War was fought in the United States between the Union and the Confederacy, which was formed in 1861."
+],
+[
+"United_States_Congress",
+"Bicameral legislature",
+"The United States Congress is the legislative branch of the federal government of the United States."
+],
+[
+"Crittenden–Johnson_Resolution",
+"1861 U.S. Congress resolution",
+"The Crittenden–Johnson Resolution was proposed in the United States Congress early in the American Civil War."
+],
+[
+"Union_(American_Civil_War)",
+"US federal government from 1861 to 1865",
+"The Union is a term used to refer to the federal government and loyal states of the United States during the American Civil War."
+],
+[
+"Slavery_in_the_United_States",
+"",
+"The legal institution of chattel slavery was prevalent in the United States from its founding in 1776 until 1865."
+],
+[
+"First_Battle_of_Bull_Run",
+"1861 American Civil War battle",
+"The First Battle of Bull Run was the first major battle of the American Civil War. The battle was fought on July 21, 1861."
+]
+]
+},
+{
+"want": "Robert_the_Bruce",
+"year": 1306,
+"text": "In front of the high altar of Greyfriars Church in Dumfries, Robert the Bruce murders John Comyn, sparking the revolution in the Wars of Scottish Independence.",
+"pages": [
+[
+"Dumfries",
+"Town in Dumfries and Galloway, Scotland",
+"Dumfries is a market town and former royal burgh in Dumfries and Galloway, Scotland."
+],
+[
+"Robert_the_Bruce",
+"King of Scotland from 1306 to 1329",
+"Robert I, popularly known as Robert the Bruce, was King of Scots from 1306 until his death in 1329."
+],
+[
+"John_Comyn_III_of_Badenoch",
+"Scottish noble (c. 1274–1306)",
+"John Comyn III of Badenoch, nicknamed the Red, was a leading Scottish baron and magnate."
+],
+[
+"Wars_of_Scottish_Independence",
+"War of national liberation between Scotland and England",
+"The Scottish wars (1296–1357) were two extended military conflicts."
+]
+]
+},
+{
+"want": "Hernando_de_Soto",
+"year": 1539,
+"text": "In Florida, Hernando de Soto lands at Tampa Bay with 600 soldiers with the goal of finding gold.",
+"pages": [
+[
+"Florida",
+"U.S. state",
+"Florida is a state in the Southeastern and South Atlantic regions of the United States."
+],
+[
+"Hernando_de_Soto",
+"Spanish explorer and conquistador (c.1479–1542)",
+"Hernando de Soto was a Spanish conquistador who was involved in expeditions in Nicaragua and the Yucatan Peninsula."
+],
+[
+"Tampa_Bay",
+"Estuary and natural harbor in Florida, off the Gulf of Mexico",
+"Tampa Bay is a large natural harbor and shallow estuary connected to the Gulf of Mexico."
+],
+[
+"Gold",
+"Chemical element with atomic number 79 (Au)",
+"Gold is a chemical element; its chemical symbol is Au and atomic number 79."
+]
+]
+},
+{
+"want": "Joan_of_Arc",
+"year": 1431,
+"text": "Hundred Years' War: In Rouen, France, the 19-year-old Joan of Arc is burned at the stake by an English-dominated tribunal.",
+"pages": [
+[
+"Hundred_Years'_War",
+"Medieval Anglo-French conflicts, 1337–1453",
+"The Hundred Years' War was a series of conflicts between the kingdoms of England and France."
+],
+[
+"Rouen",
+"Prefecture and commune in Normandy, France",
+"Rouen is a city on the River Seine, in northwestern France."
+],
+[
+"Joan_of_Arc",
+"French folk heroine and saint (1412–1431)",
+"Joan of Arc is a patron saint of France, honored for her role in the siege of Orléans."
+],
+[
+"Death_by_burning",
+"",
+"Death by burning, also called immolation, is an execution, murder, or suicide method involving combustion."
+]
+]
+},
+{
+"want": "Mainz",
+"year": 1349,
+"text": "Six thousand Jews are killed in Mainz after being blamed for the bubonic plague.",
+"pages": [
+[
+"Mainz",
+"Capital of Rhineland-Palatinate, Germany",
+"Mainz is the capital and largest city of the German state of Rhineland-Palatinate."
+],
+[
+"Bubonic_plague",
+"Human and animal disease",
+"Bubonic plague is one of three types of plague caused by the bacterium Yersinia pestis."
+]
+]
+},
+{
+"want": "Pluto",
+"year": 1930,
+"text": "The news of the discovery of Pluto is announced by Lowell Observatory.",
+"pages": [
+[
+"Pluto",
+"Largest dwarf planet in the Solar System",
+"Pluto is a dwarf planet in the Kuiper belt."
+],
+[
+"Lowell_Observatory",
+"Astronomical observatory and historic landmark in Arizona, US",
+"Lowell Observatory is an astronomical observatory in Flagstaff, Arizona, United States, established in 1894."
+]
+]
+},
+{
+"want": "Mariehamn",
+"year": 1861,
+"text": "Mariehamn, the capital city of Åland, is founded.",
+"pages": [
+[
+"Mariehamn",
+"Capital and largest city of Åland",
+"Mariehamn is the capital of Åland, an autonomous region of Finland."
+],
+[
+"Åland",
+"Autonomous region of Finland",
+"Åland is an autonomous and demilitarised region of Finland. Receiving its autonomy in 1920."
+]
+]
 }
 ]

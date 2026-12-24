@@ -72,12 +72,14 @@ let buildInProgress = false; // mutex — only one build at a time
 // The User-Agent Wikimedia asks for, with a contact only when PABLE_CONTACT is set on the server
 const WIKI_UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
 
-// Busy (429) and server errors (5xx) are retried a few times, waiting as long as the site asks (Retry-After) or longer
+// Busy (429), server errors (5xx), timeouts and dropped connections are retried a few times, waiting as long as the site asks (Retry-After) or longer
 // each time: Wikipedia answers 429 when several days are built back to back
 async function apiFetch(url, opts = {}) {
   let last;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(url, { timeout: 12000, ...opts });
+    let r;
+    try { r = await fetch(url, { timeout: 12000, ...opts }); }
+    catch (e) { last = e; await new Promise(res => setTimeout(res, 2000 * 2 ** attempt)); continue; }   // timeout or dropped connection
     if (r.ok) return r.json();
     last = new Error(`HTTP ${r.status} from ${url.substring(0,80)}`);
     if (r.status !== 429 && r.status < 500) throw last;

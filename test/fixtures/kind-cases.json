@@ -370,5 +370,167 @@
 "text": "While studying photographs taken in January, Clyde Tombaugh discovers Pluto.",
 "title": "Pluto",
 "description": "Largest dwarf planet in the Solar System"
+},
+{
+"want": "openings",
+"text": "HMS Dreadnought, the first of a revolutionary new breed of battleships, is christened.",
+"title": "HMS_Dreadnought_(1906)",
+"description": "British battleship (1906–1919)"
+},
+{
+"want": "politics",
+"text": "The Nikkei 225 for the Tokyo Stock Exchange hits its all-time intra-day high of 38,957.44 and closing high at 38,915.87.",
+"title": "Nikkei_225",
+"description": "Japanese stock market index"
+},
+{
+"want": "politics",
+"text": "The Dow Jones Industrial Average reaches its all-time high of 14,164 points before rapidly declining due to the financial crisis.",
+"title": "2008_financial_crisis",
+"description": "Worldwide economic crisis"
+},
+{
+"want": "science",
+"text": "Kepler's Supernova is the most recent supernova to be observed within the Milky Way.",
+"title": "Kepler's_Supernova",
+"description": "Supernova visible from Earth in the 17th century"
+},
+{
+"want": "exploration",
+"text": "American author Jack London embarks on a sailing trip to take part in the Klondike's gold rush, from which he writes his first successful stories.",
+"title": "Jack_London",
+"description": "American author, journalist, and social activist (1876–1916)"
+},
+{
+"want": "science",
+"text": "The first version of the Java programming language is released.",
+"title": "Java_(programming_language)",
+"description": "Object-oriented programming language"
+},
+{
+"want": "crime",
+"text": "Girolamo Savonarola is burned at the stake in Florence, Italy.",
+"title": "Girolamo_Savonarola",
+"description": "De facto ruler of Florence from 1494 to 1498; Dominican friar and reformer"
+},
+{
+"want": "religion",
+"text": "The Ahmadiyya Muslim Community is established by Mirza Ghulam Ahmad in Qadian, British India.",
+"title": "Qadian",
+"description": "Town in Punjab, India"
+},
+{
+"want": "disaster",
+"text": "First confirmed case of COVID-19 in China.",
+"title": "COVID-19",
+"description": "Contagious disease caused by SARS-CoV-2"
+},
+{
+"want": "openings",
+"text": "The dike around the Dutch polder East Flevoland is closed.",
+"title": "Levee",
+"description": "Ridge or wall to hold back water"
+},
+{
+"want": "politics",
+"text": "The German revolutions of 1848–1849 begin in Vienna.",
+"title": "German_revolutions_of_1848–1849",
+"description": "German part of the Revolutions of 1848"
+},
+{
+"want": "disaster",
+"text": "Six thousand Jews are killed in Mainz after being blamed for the bubonic plague.",
+"title": "Mainz",
+"description": "Capital of Rhineland-Palatinate, Germany"
+},
+{
+"want": "politics",
+"text": "Watergate scandal: Former United States Attorney General John N. Mitchell and former White House aides H. R. Haldeman and John Ehrlichman are sentenced to prison.",
+"title": "Watergate_scandal",
+"description": "1970s political scandal in the U.S."
+},
+{
+"want": "openings",
+"text": "Mariehamn, the capital city of Åland, is founded.",
+"title": "Mariehamn",
+"description": "Capital and largest city of Åland"
+},
+{
+"want": "disaster",
+"text": "A United States Air Force F-16 aircraft collides with a USAF C-130 at Pope Air Force Base and then crashes, killing 24 soldiers.",
+"title": "Green_Ramp_disaster",
+"description": "1994 collision of U.S. Air Force aircraft at Pope Field, North Carolina"
+},
+{
+"want": "crime",
+"text": "A suicide bomb attack at the Volgograd-1 railway station in the southern Russian city of Volgograd kills at least 18 people.",
+"title": "December_2013_Volgograd_bombings",
+"description": "Two suicide bombings in the city of Volgograd"
+},
+{
+"want": "crime",
+"text": "On the evening of 25 July 2026, a man drove a van into a crowd of pedestrians at Berlin Pride.",
+"title": "2026_Berlin_Pride_attack",
+"description": "Vehicle-ramming and slashing attack in Germany"
+},
+{
+"want": "crime",
+"text": "Ryanair Flight 4978 is forced to land by Belarusian authorities to detain dissident journalist Roman Protasevich.",
+"title": "Ryanair_Flight_4978",
+"description": "2021 aviation incident in Belarus"
+},
+{
+"want": "politics",
+"text": "Pakistan becomes the first Islamic republic in the world. This date is now celebrated as Republic Day in Pakistan.",
+"title": "Pakistan",
+"description": "Country in South Asia"
+},
+{
+"want": "politics",
+"text": "President Barack Obama announces the Joint Comprehensive Plan of Action, an agreement intended to limit Iran's nuclear program.",
+"title": "Barack_Obama",
+"description": "President of the United States from 2009 to 2017"
+},
+{
+"want": "politics",
+"text": "Jefferson Davis is notified by telegraph that he has been chosen as provisional President of the Confederate States of America.",
+"title": "Jefferson_Davis",
+"description": "President of the Confederate States from 1861 to 1865"
+},
+{
+"want": "politics",
+"text": "Czech writer, philosopher and dissident Václav Havel is elected the first post-communist President of Czechoslovakia.",
+"title": "Václav_Havel",
+"description": "Last president of Czechoslovakia"
+},
+{
+"want": "politics",
+"text": "Croatian Parliament is constituted after the first free, multi-party elections, today celebrated as the National Day.",
+"title": "Croatian_Parliament",
+"description": "Unicameral legislature of Croatia"
+},
+{
+"want": "science",
+"text": "The last Carolina parakeet dies in captivity at the Cincinnati Zoo.",
+"title": "Carolina_parakeet",
+"description": "Extinct species of parakeet"
+},
+{
+"want": "politics",
+"text": "President Donald Trump declares the COVID-19 pandemic to be a national emergency in the United States.",
+"title": "Donald_Trump",
+"description": "President of the United States (2017–2021; since 2025)"
+},
+{
+"want": "crime",
+"text": "Civilian aircraft traffic resumes in the United States after the September 11 attacks.",
+"title": "September_11_attacks",
+"description": "2001 terror attacks in the United States"
+},
+{
+"want": "openings",
+"text": "The new, and then the largest, Cunard ocean liner RMS Aquitania sets sail on her maiden voyage from Liverpool to New York City.",
+"title": "RMS_Aquitania",
+"description": "British ocean liner (in service 1914–1950)"
 }
 ]

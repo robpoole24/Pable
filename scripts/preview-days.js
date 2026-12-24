@@ -67,8 +67,8 @@ async function api(p, opts = {}) {
       if (!st.running) break;
     }
     console.log(`\n  ${day}: ${st.phase}${st.error ? ' — ' + st.error : ''} in ${Math.round((Date.now() - t0) / 60000)} min, ${st.youtubeUnits ?? '?'} YouTube units (today ${st.youtubeToday ?? '?'} of ${st.youtubeBudget ? st.youtubeBudget.toLocaleString() : '?'})\n`);
-    // Wikipedia was busy (429): wait a minute and build the day once more, at the end of the list
-    if (st.phase !== 'done' && /\b429\b/.test(st.error || '') && !retried.has(day)) { retried.add(day); days.push(day); console.log(`  ${day}: Wikipedia was busy, will try again at the end\n`); await sleep(60000); continue; }
+    // Wikipedia was busy (429) or did not answer in time: wait a minute and build the day once more, at the end of the list
+    if (st.phase !== 'done' && /\b429\b|timeout|ECONNRESET|socket hang up/i.test(st.error || '') && !retried.has(day)) { retried.add(day); days.push(day); console.log(`  ${day}: Wikipedia was busy or slow, will try again at the end\n`); await sleep(60000); continue; }
     if (st.phase !== 'done') { summary.push(`${day}: ${st.phase}`); continue; }
     if (EVENTS_ONLY) {
       const { report, flags } = await eventsReport(day);
