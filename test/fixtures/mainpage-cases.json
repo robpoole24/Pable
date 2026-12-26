@@ -1069,5 +1069,555 @@
 "Åland is an autonomous and demilitarised region of Finland. Receiving its autonomy in 1920."
 ]
 ]
+},
+{
+"want": "Operation_Bodenplatte",
+"year": 1945,
+"text": "World War II: The German Luftwaffe launches Operation Bodenplatte, a massive, but failed, attempt to knock out Allied air power in northern Europe in a single blow.",
+"pages": [
+[
+"World_War_II",
+"Global conflict from 1939 to 1945",
+"World War II was a global conflict between two coalitions."
+],
+[
+"Luftwaffe",
+"Air force of Nazi Germany (1935–1945)",
+"The Luftwaffe was the aerial-warfare branch of the Wehrmacht."
+],
+[
+"Operation_Bodenplatte",
+"January 1945 Nazi air force offensive",
+"Operation Bodenplatte, launched on 1 January 1945, was an attempt by the German Luftwaffe to cripple Allied air forces."
+],
+[
+"Allies_of_World_War_II",
+"Military coalition in World War II",
+"The Allies were an international military coalition formed during World War II (1939–1945)."
+]
+]
+},
+{
+"want": "London_and_North_Eastern_Railway",
+"year": 1923,
+"text": "Britain's Railways are grouped into the Big Four: LNER, GWR, SR, and LMS.",
+"pages": [
+[
+"List_of_railway_companies_involved_in_the_1923_grouping",
+"",
+"Under the Railways Act 1921 the majority of the railway companies in Great Britain were grouped into four main companies."
+],
+[
+"London_and_North_Eastern_Railway",
+"British \"Big 4\" railway company, active 1923–1947",
+"The London and North Eastern Railway (LNER) was the second largest of the Big Four railway companies."
+],
+[
+"Great_Western_Railway",
+"British railway company (1833–1947)",
+"The Great Western Railway (GWR) was a British railway company."
+],
+[
+"Southern_Railway_(UK)",
+"British 'Big Four' railway company (1923–1947)",
+"The Southern Railway was a British railway company established in the 1923 Grouping."
+],
+[
+"London,_Midland_and_Scottish_Railway",
+"British railway company (1923–1947)",
+"The London, Midland and Scottish Railway (LMS) was formed on 1 January 1923."
+]
+]
+},
+{
+"want": "Haiti",
+"year": 1804,
+"text": "French rule ends in Haiti. Haiti becomes the first black-majority republic and second independent country in North America after the United States.",
+"pages": [
+[
+"Saint-Domingue",
+"French colony on the island of Hispaniola (1659–1803)",
+"Saint-Domingue was a French colony in the area of modern-day Haiti, from 1659 to 1803."
+],
+[
+"Haiti",
+"Country in the Caribbean",
+"Haiti, officially the Republic of Haiti, is a country in the Caribbean."
+],
+[
+"North_America",
+"Continent",
+"North America is a continent in the Northern and Western hemispheres."
+],
+[
+"United_States",
+"Country primarily in North America",
+"The United States of America is a country primarily located in North America."
+]
+]
+},
+{
+"want": "Ceres_(dwarf_planet)",
+"year": 1801,
+"text": "Ceres, the largest and first known object in the Asteroid belt, is discovered by Giuseppe Piazzi.",
+"pages": [
+[
+"Ceres_(dwarf_planet)",
+"Dwarf planet in the asteroid belt",
+"Ceres is a dwarf planet and asteroid in the main asteroid belt."
+],
+[
+"Asteroid_belt",
+"Region between the orbits of Mars and Jupiter",
+"The asteroid belt is a torus-shaped region in the Solar System."
+],
+[
+"Giuseppe_Piazzi",
+"Italian Catholic priest, mathematician and astronomer (1746–1826)",
+"Giuseppe Piazzi was an Italian Catholic priest, mathematician, and astronomer."
+]
+]
+},
+{
+"want": "Anno_Domini",
+"year": 1700,
+"text": "Russia begins using the Anno Domini era instead of the Anno Mundi era of the Byzantine Empire.",
+"pages": [
+[
+"Anno_Domini",
+"Calendar era based on the birth of Jesus",
+"Anno Domini (AD) and before Christ (BC) qualify years in the Gregorian and Julian calendars."
+],
+[
+"Anno_Mundi",
+"Calendar era based on the biblical account of creation",
+"Anno Mundi is a calendar era based on biblical accounts of the creation of the world."
+],
+[
+"Byzantine_Empire",
+"Continuation of the Roman Empire (330–1453)",
+"The Byzantine Empire was the continuation of the Eastern part of the Roman Empire."
+]
+]
+},
+{
+"want": "2023_Rugby_World_Cup",
+"year": 2023,
+"text": "The 2023 Rugby World Cup, the tenth men's Rugby World Cup is held in France. The opening ceremony, directed and written by Jean Dujardin, Olivier Ferracci and Nora Matthey, took place at the Stade de France in Saint-Denis, before the opening match between France and New Zealand, which saw the host nation winning 27 to 13.",
+"pages": [
+[
+"2023_Rugby_World_Cup",
+"Tenth edition of the men's Rugby World Cup",
+"The 2023 Rugby World Cup was the tenth men's Rugby World Cup. It took place in France from 8 September."
+],
+[
+"Rugby_World_Cup",
+"International men's rugby union competition",
+"The Men's Rugby World Cup is a rugby union tournament contested every four years."
+],
+[
+"France",
+"Country primarily in Western Europe",
+"France is a country primarily located in Western Europe."
+],
+[
+"Jean_Dujardin",
+"French actor (born 1972)",
+"Jean Edmond Dujardin is a French actor and comedian."
+],
+[
+"Stade_de_France",
+"Stadium in Saint-Denis, Paris, France",
+"Stade de France is the national stadium of France."
+],
+[
+"Saint-Denis,_Seine-Saint-Denis",
+"Subprefecture and commune in France",
+"Saint-Denis is a commune in the northern suburbs of Paris."
+],
+[
+"France_national_rugby_union_team",
+"National rugby union team representing France",
+"The France national rugby union team represents France."
+],
+[
+"New_Zealand_national_rugby_union_team",
+"Men's rugby union team of New Zealand",
+"The New Zealand national rugby union team, known as the All Blacks."
+]
+]
+},
+{
+"want": "Marshall_Space_Flight_Center",
+"year": 1960,
+"text": "In Huntsville, Alabama, US President Dwight D. Eisenhower formally dedicates the Marshall Space Flight Center (NASA had already activated the facility on July 1).",
+"pages": [
+[
+"Huntsville,_Alabama",
+"City in the United States",
+"Huntsville is the most populous city in the U.S. state of Alabama."
+],
+[
+"Dwight_D._Eisenhower",
+"World War II general, U.S. president from 1953 to 1961",
+"Dwight David Eisenhower was the 34th president of the United States."
+],
+[
+"Marshall_Space_Flight_Center",
+"NASA research facility in Alabama",
+"The Marshall Space Flight Center, located in Redstone Arsenal, Alabama, is the U.S. government's civilian rocketry research center."
+],
+[
+"NASA",
+"American space and aeronautics agency",
+"The National Aeronautics and Space Administration is an independent agency."
+]
+]
+},
+{
+"want": "Patagonian_sheep_farming_boom",
+"year": 1888,
+"text": "The Great Herding (Spanish: El Gran Arreo) begins with thousands of sheep being herded from the Argentine outpost of Fortín Conesa to Santa Cruz near the Strait of Magellan.",
+"pages": [
+[
+"Patagonian_sheep_farming_boom",
+"19th- and 20th-century South American agricultural movement",
+"In late 19th and early 20th centuries, sheep farming expanded across the Patagonian Steppe."
+],
+[
+"Spanish_language",
+"Romance language",
+"Spanish, also known as Castilian, is a Romance language."
+],
+[
+"General_Conesa,_Río_Negro",
+"Municipality and village in Río Negro Province, Argentina",
+"General Conesa is a village and municipality in Río Negro Province in Argentina."
+],
+[
+"Santa_Cruz_Province,_Argentina",
+"Province of Argentina",
+"Santa Cruz Province is a province of Argentina."
+],
+[
+"Strait_of_Magellan",
+"Strait in southern Chile between the Atlantic and Pacific",
+"The Strait of Magellan is a navigable sea route in southern Chile."
+]
+]
+},
+{
+"want": "Facebook",
+"year": 2004,
+"text": "Facebook, a mainstream online social networking site, is founded by Mark Zuckerberg and Eduardo Saverin.",
+"pages": [
+[
+"Facebook",
+"Social networking service owned by Meta Platforms",
+"Facebook is a social networking service owned by Meta Platforms. It was founded in 2004 by Mark Zuckerberg."
+],
+[
+"Social_networking_service",
+"Online platform used to build relations",
+"A social networking service is a type of online social media platform."
+],
+[
+"Mark_Zuckerberg",
+"American businessman and programmer (born 1984)",
+"Mark Elliot Zuckerberg is an American businessman who co-founded Facebook."
+],
+[
+"Eduardo_Saverin",
+"Brazilian internet entrepreneur (born 1982)",
+"Eduardo Luiz Saverin is a Brazilian entrepreneur known for co-founding Facebook."
+]
+]
+},
+{
+"want": "Confederate_States_of_America",
+"year": 1861,
+"text": "American Civil War: In Montgomery, Alabama, delegates from six breakaway U.S. states meet and initiate the process that would form the Confederate States of America on February 8.",
+"pages": [
+[
+"American_Civil_War",
+"1861–1865 conflict in the United States",
+"The American Civil War was fought in the United States between the Union and the Confederacy, which was formed in 1861."
+],
+[
+"Montgomery,_Alabama",
+"Capital city of Alabama, United States",
+"Montgomery is the capital city of the U.S. state of Alabama."
+],
+[
+"U.S._state",
+"Constituent polity of the United States",
+"In the United States, a state is a constituent political entity."
+],
+[
+"Confederate_States_of_America",
+"Unrecognized state in North America (1861–1865)",
+"The Confederate States of America was a breakaway republic in the Southern United States from 1861 to 1865."
+],
+[
+"February_8",
+"Day of the year",
+"February 8 is the 39th day of the year in the Gregorian calendar."
+]
+]
+},
+{
+"want": "Lewis_and_Clark_Expedition",
+"year": 1804,
+"text": "William Clark and 42 men depart from Camp Dubois to join Meriwether Lewis at St Charles, Missouri, marking the beginning of the Lewis and Clark Expedition's historic journey up the Missouri River.",
+"pages": [
+[
+"William_Clark",
+"American explorer and territorial governor (1770–1838)",
+"William Clark was an American explorer, soldier, Indian agent, and territorial governor."
+],
+[
+"Camp_Dubois",
+"United States historic place; launching point for the Lewis and Clark Expedition",
+"Camp Dubois served as the winter camp and launch-point for the exploration of the Louisiana Purchase."
+],
+[
+"Meriwether_Lewis",
+"American explorer and politician (1774–1809)",
+"Meriwether Lewis was an American explorer, soldier, politician."
+],
+[
+"St._Charles,_Missouri",
+"City in Missouri, U.S.",
+"Saint Charles is a city in Missouri."
+],
+[
+"Lewis_and_Clark_Expedition",
+"1804–1806 American expedition",
+"The Lewis and Clark Expedition was the United States expedition to cross the newly acquired western portion of the country."
+],
+[
+"Missouri_River",
+"Major river in central United States",
+"The Missouri River is a major river in the north-central United States."
+]
+]
+},
+{
+"want": "Tlatelolco_massacre",
+"year": 1968,
+"text": "Mexican President Gustavo Díaz Ordaz orders soldiers to suppress a demonstration of unarmed students, ten days before the start of the 1968 Summer Olympics.",
+"pages": [
+[
+"Gustavo_Díaz_Ordaz",
+"President of Mexico from 1964 to 1970",
+"Gustavo Díaz Ordaz was a Mexican politician who served as the President of Mexico from 1964 to 1970."
+],
+[
+"Tlatelolco_massacre",
+"1968 massacre of protestors in Mexico",
+"The Tlatelolco massacre was a military massacre committed by the Mexican Armed Forces against students."
+],
+[
+"1968_Summer_Olympics",
+"Multi-sport event in Mexico City, Mexico",
+"The 1968 Summer Olympics were an international multi-sport event held in Mexico City."
+]
+]
+},
+{
+"want": "1991_Soviet_coup_attempt",
+"year": 1991,
+"text": "Coup attempt against Mikhail Gorbachev collapses.",
+"pages": [
+[
+"1991_Soviet_coup_attempt",
+"Failed attempt to unseat Mikhail Gorbachev",
+"Between 18 and 22 August 1991, a hardliner group of top military and civilian officials attempted a coup."
+],
+[
+"Mikhail_Gorbachev",
+"Leader of the Soviet Union from 1985 to 1991",
+"Mikhail Sergeyevich Gorbachev was the last leader of the Soviet Union from 1985 until 1991."
+]
+]
+},
+{
+"want": "Mona_Lisa",
+"year": 1911,
+"text": "The Mona Lisa is stolen by Vincenzo Peruggia, a Louvre employee.",
+"pages": [
+[
+"Mona_Lisa",
+"Painting by Leonardo da Vinci",
+"The Mona Lisa is a half-length portrait painting by the Italian artist Leonardo da Vinci."
+],
+[
+"Art_theft",
+"Stealing of paintings or sculptures from museums",
+"Art theft is the stealing of paintings, sculptures, or other forms of visual art."
+],
+[
+"Vincenzo_Peruggia",
+"Italian decorator who stole the Mona Lisa (1881–1925)",
+"Pietro Vincenzo Antonio Peruggia was an Italian decorator best known for stealing the Mona Lisa from the Louvre in 1911."
+],
+[
+"Louvre",
+"Art museum in Paris, France",
+"The Louvre is a national art museum in Paris, France."
+]
+]
+},
+{
+"want": "Las_Trece_Rosas",
+"year": 1939,
+"text": "The Thirteen Roses: Thirteen female members of the Unified Socialist Youth are executed by Francoist forces in Madrid, Spain.",
+"pages": [
+[
+"Las_Trece_Rosas",
+"Group of 13 young women executed in Francoist Spain",
+"Las Trece Rosas were a group of thirteen young women who were executed by a Francoist firing squad on 5 August 1939."
+],
+[
+"Unified_Socialist_Youth",
+"Former Spanish youth organization",
+"The Unified Socialist Youth was a youth organization formed in the spring of 1936 in Spain."
+],
+[
+"Francoist_Spain",
+"Period of Spanish history (1936–1975)",
+"Francoist Spain was a state established in 1939."
+],
+[
+"Madrid",
+"Capital and largest city of Spain",
+"Madrid is the capital and largest city of Spain."
+]
+]
+},
+{
+"want": "St._John's,_Newfoundland_and_Labrador",
+"year": 1583,
+"text": "Sir Humphrey Gilbert establishes the first English colony in North America, at what is now St. John's, Newfoundland and Labrador.",
+"pages": [
+[
+"Humphrey_Gilbert",
+"English explorer, politician and soldier (c.1539–1583)",
+"Sir Humphrey Gilbert was an English adventurer, explorer, member of parliament and soldier."
+],
+[
+"Colony",
+"Territory governed by another country",
+"A colony is a territory subject to a form of foreign rule."
+],
+[
+"St._John's,_Newfoundland_and_Labrador",
+"Capital and largest city of Newfoundland and Labrador, Canada",
+"St. John's is the capital and largest city of the Canadian province of Newfoundland and Labrador."
+]
+]
+},
+{
+"want": "Henry_I_of_England",
+"year": 1100,
+"text": "Henry I is crowned King of England in Westminster Abbey.",
+"pages": [
+[
+"Henry_I_of_England",
+"King of England from 1100 to 1135",
+"Henry I, also known as Henry Beauclerc, was King of England from 1100 to his death in 1135."
+],
+[
+"List_of_English_monarchs",
+"",
+"This list of kings and reigning queens of the Kingdom of England begins with Alfred the Great."
+],
+[
+"Westminster_Abbey",
+"Church in London, England",
+"Westminster Abbey is an Anglican church in the City of Westminster, London. Since 1066 it has been the location of the coronations."
+]
+]
+},
+{
+"want": "Peshtigo_fire",
+"year": 1871,
+"text": "Slash-and-burn land management, months of drought, and the passage of a strong cold front cause the Peshtigo Fire, the Great Chicago Fire and the Great Michigan Fires to break out.",
+"pages": [
+[
+"Slash-and-burn_agriculture",
+"Agricultural practice",
+"Slash-and-burn agriculture is a form of shifting cultivation."
+],
+[
+"Cold_front",
+"Leading edge of a cooler mass of air",
+"A cold front is the leading edge of a cooler mass of air."
+],
+[
+"Peshtigo_fire",
+"1871 forest fire that destroyed Peshtigo, Wisconsin, US",
+"The Peshtigo Fire was a wildfire on October 8, 1871, in northeastern Wisconsin."
+],
+[
+"Great_Chicago_Fire",
+"1871 conflagration in Illinois, US",
+"The Great Chicago Fire burned in Chicago, Illinois, during October 8–10, 1871."
+],
+[
+"Great_Michigan_Fire",
+"1871 series of wildfires throughout Michigan, United States",
+"The Great Michigan Fire was a series of simultaneous forest fires in Michigan in 1871."
+]
+]
+},
+{
+"want": "Chrysler",
+"year": 1925,
+"text": "The original Chrysler Corporation is founded by Walter Chrysler from the remains of the Maxwell Motor Company.",
+"pages": [
+[
+"Chrysler",
+"American subsidiary of automaker Stellantis",
+"FCA US, LLC, known historically as the Chrysler Corporation, is one of the Big Three automobile manufacturers."
+],
+[
+"Walter_Chrysler",
+"American automotive industry executive (1875–1940)",
+"Walter Percy Chrysler was an American industrial pioneer and the founder of Chrysler."
+],
+[
+"Maxwell_Motor_Company",
+"Former American car manufacturer (1904 - 1925)",
+"Maxwell was an American automobile manufacturer which ran from 1904 to 1925."
+]
+]
+},
+{
+"want": "Queensland",
+"year": 1859,
+"text": "Queensland is established as a separate colony from New South Wales. The date is still celebrated as Queensland Day.",
+"pages": [
+[
+"Queensland",
+"State of Australia",
+"Queensland is a state in northeastern Australia."
+],
+[
+"Crown_colony",
+"Type of British colony directly administered by the British central government",
+"A Crown colony was a colony governed by England."
+],
+[
+"New_South_Wales",
+"State of Australia",
+"New South Wales is a state on the east coast of Australia."
+],
+[
+"Queensland_Day",
+"Australian holiday commemorating the establishment of Queensland (6 June 1859)",
+"Queensland Day is officially celebrated on 6 June as the birthday of Queensland."
+]
+]
 }
 ]

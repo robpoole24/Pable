@@ -532,5 +532,185 @@
 "text": "The new, and then the largest, Cunard ocean liner RMS Aquitania sets sail on her maiden voyage from Liverpool to New York City.",
 "title": "RMS_Aquitania",
 "description": "British ocean liner (in service 1914–1950)"
+},
+{
+"want": "politics",
+"text": "Austria, Finland and Sweden join the EU.",
+"title": "Austria",
+"description": "Country in Central Europe"
+},
+{
+"want": "politics",
+"text": "Croatia officially adopts the Euro, becoming the 20th Eurozone country, and becomes the 27th member of the Schengen Area.",
+"title": "Croatia",
+"description": "Country in Central and Southeastern Europe"
+},
+{
+"want": "culture",
+"text": "Michelangelo's David is unveiled in Piazza della Signoria in Florence.",
+"title": "David_(Michelangelo)",
+"description": "Renaissance statue in Florence, Italy"
+},
+{
+"want": "sports",
+"text": "The 1906 Intercalated Games open in Athens.",
+"title": "1906_Intercalated_Games",
+"description": "International multi-sport event in Greece"
+},
+{
+"want": "science",
+"text": "Facebook, a mainstream online social networking site, is founded by Mark Zuckerberg and Eduardo Saverin.",
+"title": "Facebook",
+"description": "Social networking service owned by Meta Platforms"
+},
+{
+"want": "politics",
+"text": "John the Fearless, Duke of Burgundy, and Louis of Valois, Duke of Orléans, agree to a truce.",
+"title": "John_the_Fearless",
+"description": "Duke of Burgundy from 1404 to 1419"
+},
+{
+"want": "science",
+"text": "Edward Jenner administers the first smallpox inoculation.",
+"title": "Edward_Jenner",
+"description": "English physician (1749–1823)"
+},
+{
+"want": "crime",
+"text": "The last witchcraft trial held in the United States begins in Salem, Massachusetts.",
+"title": "Salem_witchcraft_trial_(1878)",
+"description": "American civil case"
+},
+{
+"want": "crime",
+"text": "The Beltway sniper attacks begin in Washington, D.C., extending over three weeks and killing 10 people.",
+"title": "D.C._sniper_attacks",
+"description": "2002 series of coordinated shootings in the Washington, D.C. area"
+},
+{
+"want": "crime",
+"text": "Rizal Day bombings: A series of bombs explode in various places in Metro Manila, Philippines.",
+"title": "Rizal_Day_bombings",
+"description": "2000 attack in Metro Manila, Philippines"
+},
+{
+"want": "openings",
+"text": "The Chicago \"L\" elevated rail system begins operation.",
+"title": "Chicago_\"L\"",
+"description": "Rapid transit system in Chicago, Illinois"
+},
+{
+"want": "politics",
+"text": "The first of the Lincoln–Douglas debates is held in Ottawa, Illinois.",
+"title": "Lincoln–Douglas_debates",
+"description": "1858 political debates in Illinois, U.S."
+},
+{
+"want": "exploration",
+"text": "The Mayflower departs from Southampton, England, carrying would-be settlers, on its first attempt to reach North America.",
+"title": "Mayflower",
+"description": "17th-century ship of American colonists"
+},
+{
+"want": "politics",
+"text": "The revocation of the special status of Jammu and Kashmir (state) occurred and the state was bifurcated into two union territories.",
+"title": "Revocation_of_the_special_status_of_Jammu_and_Kashmir",
+"description": "2019 Indian political incident"
+},
+{
+"want": "culture",
+"text": "American actress Marilyn Monroe is found dead at her home from a drug overdose.",
+"title": "Death_of_Marilyn_Monroe",
+"description": "1962 death of Marilyn Monroe by overdose"
+},
+{
+"want": "exploration",
+"text": "Sir Humphrey Gilbert establishes the first English colony in North America, at what is now St. John's, Newfoundland and Labrador.",
+"title": "St._John's,_Newfoundland_and_Labrador",
+"description": "Capital and largest city of Newfoundland and Labrador, Canada"
+},
+{
+"want": "crime",
+"text": "The Troubles: A Provisional IRA bomb prematurely detonates in Belfast, killing the bomber and nine civilians.",
+"title": "The_Troubles",
+"description": "Late 1960s–1998 conflict in Northern Ireland"
+},
+{
+"want": "war",
+"text": "NATO takes over command of the peacekeeping force in Afghanistan, marking its first major operation outside Europe.",
+"title": "International_Security_Assistance_Force",
+"description": "NATO-led security mission in Afghanistan from 2001–2014"
+},
+{
+"want": "politics",
+"text": "The south-western part of Dacia (modern Romania) becomes a Roman province: Roman Dacia.",
+"title": "Roman_province",
+"description": "Ancient Roman administrative regions"
+},
+{
+"want": "disaster",
+"text": "At least 306 people are killed and 3,000 others injured in a pair of earthquakes near Tabriz, Iran.",
+"title": "2012_East_Azerbaijan_earthquakes",
+"description": "Doublet earthquakes in northwest Iran"
+},
+{
+"want": "politics",
+"text": "Poland bans Solidarity and all other trade unions.",
+"title": "Solidarity_(Polish_trade_union)",
+"description": "Polish trade union formed in 1980"
+},
+{
+"want": "religion",
+"text": "The first session of the Council of Chalcedon begins.",
+"title": "Council_of_Chalcedon",
+"description": "451 Christian ecumenical council"
+},
+{
+"want": "politics",
+"text": "Guangwu claims the throne as Emperor of China, restoring the Han dynasty after the collapse of the short-lived Xin dynasty.",
+"title": "Han_dynasty",
+"description": "Imperial dynasty in China (202 BC – 220 AD)"
+},
+{
+"want": "politics",
+"text": "Coup attempt against Mikhail Gorbachev collapses.",
+"title": "1991_Soviet_coup_attempt",
+"description": "Failed attempt to unseat Mikhail Gorbachev"
+},
+{
+"want": "politics",
+"text": "About 200 Extinction Rebellion activists block the gates of Leinster House (parliament) in the Republic of Ireland.",
+"title": "Extinction_Rebellion",
+"description": "Environmental pressure group"
+},
+{
+"want": "culture",
+"text": "Aleksandr Solzhenitsyn wins the Nobel Prize in literature.",
+"title": "Aleksandr_Solzhenitsyn",
+"description": "Soviet-Russian author and dissident (1918–2008)"
+},
+{
+"want": "science",
+"text": "Stephenson's Rocket wins the Rainhill Trials.",
+"title": "Stephenson's_Rocket",
+"description": "Steam locomotive by Robert Stephenson in 1829"
+},
+{
+"want": "politics",
+"text": "The All-India Muslim League is founded in Dacca, East Bengal, British India.",
+"title": "All-India_Muslim_League",
+"description": "Muslim political party in British India"
+},
+{
+"want": "politics",
+"text": "Der Spiegel publishes an article disclosing the sorry state of the Bundeswehr, leading to accusations of treason.",
+"title": "Spiegel_affair",
+"description": "1962 political scandal in West Germany"
+},
+{
+"want": "crime",
+"text": "A meeting between Sayyed Imam Al-Sharif, Osama bin Laden, Abdullah Yusuf Azzam, and leaders of Egyptian Islamic Jihad.",
+"title": "Osama_bin_Laden",
+"description": "Founder of al-Qaeda (1957–2011)"
 }
 ]
