@@ -712,5 +712,197 @@
 "text": "A meeting between Sayyed Imam Al-Sharif, Osama bin Laden, Abdullah Yusuf Azzam, and leaders of Egyptian Islamic Jihad.",
 "title": "Osama_bin_Laden",
 "description": "Founder of al-Qaeda (1957–2011)"
+},
+{
+"want": "politics",
+"text": "In a highly scrutinized election, President of Zimbabwe Robert Mugabe is re-elected in a landslide after his opponent Morgan Tsvangirai had withdrawn a week earlier, citing violence against his party's supporters.",
+"title": "2008_Zimbabwean_general_election",
+"description": ""
+},
+{
+"want": "culture",
+"text": "The Simpsons premieres on television with the episode \"Simpsons Roasting on an Open Fire\".",
+"title": "Simpsons_Roasting_on_an_Open_Fire",
+"description": "1st episode of the 1st season of The Simpsons"
+},
+{
+"want": "sports",
+"text": "Three-time Formula One champion Ayrton Senna is killed in an accident during the San Marino Grand Prix.",
+"title": "Ayrton_Senna",
+"description": "Brazilian racing driver (1960–1994)"
+},
+{
+"want": "politics",
+"text": "Age of Discovery: The Treaty of Tordesillas is ratified by Spain.",
+"title": "Treaty_of_Tordesillas",
+"description": "1494 treaty dividing the unclaimed world between Spanish and Portuguese sovereignty"
+},
+{
+"want": "politics",
+"text": "North Korea withdraws from the Treaty on the Non-Proliferation of Nuclear Weapons, making it the first state to do so.",
+"title": "Treaty_on_the_Non-Proliferation_of_Nuclear_Weapons",
+"description": "International treaty"
+},
+{
+"want": "politics",
+"text": "Ronald Reagan delivers a speech on behalf of the Republican candidate for president, Barry Goldwater. The speech launches his political career.",
+"title": "A_Time_for_Choosing",
+"description": "1964 speech by Ronald Reagan"
+},
+{
+"want": "science",
+"text": "A sunspot is observed by Han dynasty astronomers during the reign of Emperor Cheng of Han, one of the earliest dated sunspot observations in China.",
+"title": "Sunspot",
+"description": "Temporary dark spots on the Sun's surface"
+},
+{
+"want": "religion",
+"text": "Maximilien Robespierre inaugurates the French Revolution's new state religion, the Cult of the Supreme Being, with large organized festivals all across France.",
+"title": "Cult_of_the_Supreme_Being",
+"description": "1794 deistic state religion during the French Revolution"
+},
+{
+"want": "science",
+"text": "Edwin Hubble's discovery, that the Andromeda \"nebula\" is actually another island galaxy far outside our own Milky Way, is first published in The New York Times.",
+"title": "Andromeda_Galaxy",
+"description": "Barred spiral galaxy in the Local Group"
+},
+{
+"want": "science",
+"text": "The comet Shoemaker-Levy 9 is destroyed in a head-on collision with Jupiter.",
+"title": "Comet_Shoemaker–Levy_9",
+"description": "Comet that broke apart and collided with Jupiter in 1994"
+},
+{
+"want": "science",
+"text": "The Airbus A380, the world's largest commercial jet, is unveiled at a ceremony in Toulouse, France",
+"title": "Airbus_A380",
+"description": "Wide-body airliner"
+},
+{
+"want": "science",
+"text": "The Food and Drug Administration approves the anti-AIDS drug, AZT.",
+"title": "Zidovudine",
+"description": "Antiretroviral medication"
+},
+{
+"want": "crime",
+"text": "A series of powerful cyberattacks using the Petya malware target websites of Ukrainian organizations and counterparts with Ukrainian connections around the globe.",
+"title": "2017_Ukraine_ransomware_attacks",
+"description": "Series of powerful cyberattacks using the Petya malware"
+},
+{
+"want": "crime",
+"text": "After a ransomware attack by the group ShinyHunters, the education platform Canvas operated by private company Instructure suffers a data breach.",
+"title": "2026_Canvas_data_breach",
+"description": ""
+},
+{
+"want": "crime",
+"text": "The Night of the Long Knives ends after three days of killings.",
+"title": "Night_of_the_Long_Knives",
+"description": "1934 purge in Germany"
+},
+{
+"want": "crime",
+"text": "Scopes Trial: In Dayton, Tennessee, high school biology teacher John T. Scopes is found guilty of teaching human evolution in class and fined $100.",
+"title": "Scopes_trial",
+"description": "1925 American legal case"
+},
+{
+"want": "religion",
+"text": "The Hijrah of Muhammad begins, marking the beginning of the Islamic calendar.",
+"title": "Hijrah",
+"description": "Journey of Muhammad from Mecca to Medina"
+},
+{
+"want": "religion",
+"text": "The \"Miracle of the Sun\" is witnessed by an estimated 70,000 people in the Cova da Iria in Portugal.",
+"title": "Miracle_of_the_Sun",
+"description": "Reported event at Fátima, Portugal, in 1917"
+},
+{
+"want": "religion",
+"text": "Father Junípero Serra founds California's first mission, Mission San Diego de Alcalá. Over the following decades, it evolves into the city of San Diego, California.",
+"title": "Mission_San_Diego_de_Alcalá",
+"description": "18th-century Spanish mission in California"
+},
+{
+"want": "disaster",
+"text": "A deadly smog event begins in Donora, Pennsylvania, eventually killing 20 and sickening thousands.",
+"title": "1948_Donora_smog",
+"description": "Air pollution event in Donora, Pennsylvania"
+},
+{
+"want": "politics",
+"text": "The popular social media app, TikTok, is banned in the United States, after the passing of PAFACA.",
+"title": "TikTok",
+"description": "Chinese social media platform"
+},
+{
+"want": "politics",
+"text": "J. Edgar Hoover is appointed first Director of the United States' Federal Bureau of Investigation (FBI), and remains so until his death in 1972.",
+"title": "J._Edgar_Hoover",
+"description": "Founding father of the federal bureau of investigation (1895–1972)"
+},
+{
+"want": "politics",
+"text": "Ankara becomes the capital of Turkey.",
+"title": "Ankara",
+"description": "Capital of Turkey"
+},
+{
+"want": "politics",
+"text": "The Maldives announces its decision to withdraw from the Commonwealth of Nations.",
+"title": "Maldives",
+"description": "Country in South Asia"
+},
+{
+"want": "politics",
+"text": "Rallies are held throughout the United States demanding the eight-hour work day, culminating in the Haymarket affair.",
+"title": "Haymarket_affair",
+"description": "1886 labor protest and bombing in Chicago"
+},
+{
+"want": "politics",
+"text": "After rioting by Baltimore and Ohio Railroad workers and the deaths of nine rail workers at the hands of the Maryland militia, workers in Pittsburgh stage a strike.",
+"title": "Great_Railroad_Strike_of_1877",
+"description": "Strike in the United States"
+},
+{
+"want": "politics",
+"text": "The European Court of Human Rights finds the United Kingdom's government guilty of mistreating prisoners in Northern Ireland.",
+"title": "European_Court_of_Human_Rights",
+"description": "International court of the Council of Europe"
+},
+{
+"want": "politics",
+"text": "Homosexuality is decriminalized in the Australian state of New South Wales.",
+"title": "New_South_Wales",
+"description": "State of Australia"
+},
+{
+"want": "religion",
+"text": "Pope Pius IV reopens the Council of Trent for its third and final session.",
+"title": "Pope_Pius_IV",
+"description": "Head of the Catholic Church from 1559 to 1565"
+},
+{
+"want": "disaster",
+"text": "Uruguayan Air Force Flight 571 crashes in the Andes mountains.",
+"title": "Uruguayan_Air_Force_Flight_571",
+"description": "1972 aviation accident in Argentina"
+},
+{
+"want": "war",
+"text": "World War II: German troops capture the city of Białystok during Operation Barbarossa.",
+"title": "Operation_Barbarossa",
+"description": "1941 German invasion of the Soviet Union"
+},
+{
+"want": "crime",
+"text": "Members of the Aum Shinrikyo cult release sarin gas in Matsumoto, Japan. Seven people are killed, 660 injured.",
+"title": "Matsumoto_sarin_attack",
+"description": "1994 terrorist attack in Japan"
 }
 ]

@@ -409,7 +409,7 @@ test('event kinds: a stampede is a disaster; a junta arresting an opposition lea
 });
 
 // Real "On this day" entries from the 15-day preview run (Dec 23): the article each event should lead with
-test('main article: the real cases from the 15-day preview run', () => {
+test('main article: the real cases from the preview runs', () => {
   const { withMainPage } = require('../mainpage');
   for (const c of require('./fixtures/mainpage-cases.json')) {
     const ev = withMainPage({ year: c.year, text: c.text, pages: c.pages.map(([title, description, extract]) => ({ title, description, extract })) });
@@ -417,10 +417,21 @@ test('main article: the real cases from the 15-day preview run', () => {
   }
 });
 
-test('event kinds: the real cases from the 15-day preview run', () => {
+test('event kinds: the real cases from the preview runs', () => {
   const { kindOf } = require('../eventkinds');
   for (const c of require('./fixtures/kind-cases.json'))
     assert.equal(kindOf({ text: c.text, pages: [{ title: c.title, description: c.description }] }), c.want, c.text);
+});
+
+test('main article: what a company caused, not the company (the oil spill, not Exxon)', () => {
+  const { withMainPage } = require('../mainpage');
+  const { kindOf } = require('../eventkinds');
+  const ev = withMainPage({ year: 1989, text: 'An Exxon oil tanker runs aground in Prince William Sound, causing the Exxon Valdez oil spill.', pages: [
+    { title: 'ExxonMobil', description: 'American multinational oil and gas corporation', extract: 'ExxonMobil Corporation is an American multinational oil and gas corporation.' },
+    { title: 'Prince_William_Sound', description: 'Sound of the Gulf of Alaska', extract: 'Prince William Sound is a sound off the Gulf of Alaska.' },
+    { title: 'Exxon_Valdez_oil_spill', description: '1989 industrial disaster in Alaska', extract: 'The Exxon Valdez oil spill was a major environmental disaster.' }] });
+  assert.equal(ev.pages[0].title, 'Exxon_Valdez_oil_spill');
+  assert.equal(kindOf(ev), 'disaster');
 });
 
 test('impact: a famous person counts less, and their fame is capped', () => {
@@ -428,4 +439,8 @@ test('impact: a famous person counts less, and their fame is capped', () => {
   assert.equal(kindFactor({ title: 'Dwight_D._Eisenhower', description: 'World War II general, U.S. president from 1953 to 1961' }, ''), 0.55);
   assert.equal(kindFactor({ title: 'Mount_Erebus_disaster', description: '1979 aircraft accident in Antarctica' }, ''), 1);
   assert.ok(kindFactor({ title: 'Submarine', description: 'Watercraft capable of independent underwater operation' }, '') < 1);
+  // a conflict known by its description is a backdrop too; a revolution dated to the event's own year is the event
+  assert.equal(kindFactor({ title: 'The_Troubles', description: 'Late 1960s–1998 conflict in Northern Ireland' }, 'The Troubles: A bomb kills two children', 1993), 0.45);
+  assert.equal(kindFactor({ title: 'Yemeni_revolution', description: 'Yemeni upheaval occurring simultaneously with the Arab Spring (2011)' }, 'Arab Spring: Saleh signs a deal', 2011), 1);
+  assert.equal(kindFactor({ title: 'Wright_Flyer', description: 'First powered aircraft built by the Wright brothers' }, ''), 0.85);
 });

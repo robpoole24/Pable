@@ -10,7 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 'use strict';
 const fetch = require('node-fetch');
-const { isPerson } = require('./mainpage');
+const { isPerson, isWhole } = require('./mainpage');
 
 // Wikimedia asks for a contact in the User-Agent; set PABLE_CONTACT on the server if you want one sent.
 const UA = `PableHistoryApp/5.0 (educational${process.env.PABLE_CONTACT ? '; ' + process.env.PABLE_CONTACT : ''})`;
@@ -102,15 +102,18 @@ const blend = (views, langs) => 12 * Math.log10((views || 0) + 1) + 0.4 * Math.m
 // "Albania joins the UN" links to Albania — a huge page whatever happened that day — so such pages are discounted.
 const EVENT_LIKE = /\b(wars?|battles?|sieges?|treaty|treaties|massacre|shootings?|disasters?|tragedy|incident|expeditions?|eclipse|elections?|revolutions?|invasions?|crisis|earthquakes?|floods?|uprising|rebellion|coup|attacks?|bombings?|crash|famine|plague|conference|accord|declaration|crusade|campaign|flight|launch|mission|programs?|programme|conflicts?|movement|dam|explosion|fire|strike|trial|assassination|abdication|coronation|armistice|ceasefire|annexation|independence)\b/i;
 const PLACE_OR_ORG = /\b(country|sovereign state|u\.?s\.? state|state of the united states|province|capital|city in|city and|island|multinational|company|corporation|airline|agency|academy|institute|university|organi[sz]ation|newspaper|region|territory|county|state in)\b/i;
-const STRUCTURE = /\b(viaduct|bridge|tunnel|subway|metro|railway|railroad|canal|battleship|cruiser|ship|liner|airship|locomotive|skyscraper|tower|cathedral|airport|station)\b/i;
+const STRUCTURE = /\b(viaduct|bridge|tunnel|subway|metro|railway|railroad|canal|battleship|cruiser|ship|liner|airship|locomotive|skyscraper|tower|cathedral|airport|station|aircraft|airliner|airplane|rocket|spacecraft|satellite)\b/i;   // the Wright Flyer, Sputnik: the event is its story
 // A whole war as the main article ("World War I: a smaller battle…" with no article of its own) is the backdrop:
 // its readership is the whole war's, so it would put every one of its days at the top. Unless the event is the war
 // beginning or ending, it counts a little below a place.
 const WAR_TITLE = /^(world war (i|ii|one|two)|first world war|second world war|cold war|(the )?(\w+ ){0,3}(war|wars|revolution|crusade)|(the )?(war|wars) of (the )?[\w' ]{3,40}|napoleonic wars)$/i;
 const WAR_ITSELF = /\b(begins|began|breaks out|outbreak|ends|ended|declares? war|declaration of war|armistice|surrenders?|ceasefire|peace treaty|treaty of)\b/i;
-function kindFactor(page, evText = '') {
+// The Troubles ("Late 1960s–1998 conflict in Northern Ireland") and the Arab Spring count as whole wars too; a revolution
+// dated to the event's own year with no span ("Yemeni revolution … (2011)") is the event itself.
+function kindFactor(page, evText = '', year) {
   const text = `${(page?.title || '').replace(/_/g, ' ')} ${page?.description || ''}`;
-  if (WAR_TITLE.test((page?.title || '').replace(/_/g, ' ').trim()) && !WAR_ITSELF.test(String(evText).replace(/^[^:]{3,60}:\s+/, ''))) return 0.45;
+  const wholeWar = page && (year != null ? isWhole(page, parseInt(year, 10)) : (WAR_TITLE.test((page.title || '').replace(/_/g, ' ').trim()) || isWhole(page)));
+  if (wholeWar && !WAR_ITSELF.test(String(evText).replace(/^[^:]{3,60}:\s+/, ''))) return 0.45;
   // a person: their readership is their whole life's (a president's page is read millions of times a year), so one
   // signing or speech of theirs would top every day they appear on. Counted lower, and capped (see PERSON_CAP).
   if (page && isPerson(page)) return 0.55;
@@ -136,7 +139,7 @@ async function impactScores(events, { get = getJSON, now } = {}) {
     const a = one(titleOf(ev, 0)), b = one(titleOf(ev, 1));
     if (!a && !b) continue;
     // Main article counts fully; a second linked article adds a little (it is often the place or a person)
-    const fa = kindFactor(pageOf(ev, 0), ev.text), fb = kindFactor(pageOf(ev, 1), ev.text);
+    const fa = kindFactor(pageOf(ev, 0), ev.text, ev.year), fb = kindFactor(pageOf(ev, 1), ev.text, ev.year);
     const cap = f => f === 0.55 ? PERSON_CAP : Infinity;
     const score = (a ? Math.min(a.score, cap(fa)) * fa : 0) + (b ? 0.2 * Math.min(b.score, cap(fb)) * fb : 0);
     out.set(ev, { score: Math.round(score * 10) / 10, views: a?.views ?? null, langs: a?.langs ?? null, kind: fa === 1 ? 'event' : fa === 0.85 ? 'structure/vessel' : fa === 0.5 ? 'place/org' : fa === 0.45 ? 'whole war (backdrop)' : fa === 0.55 ? 'person' : 'topic' });

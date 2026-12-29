@@ -1,4 +1,4 @@
-# Pable overnight tests: unit tests, a check of the live site, and the event choice for 40 days not looked at yet.
+﻿# Pable overnight tests: unit tests, a check of the live site, and the event choice for 40 days not looked at yet.
 #
 # One-time setup (asks for the admin key once, keeps it encrypted for your Windows account only, and schedules the run):
 #   powershell -ExecutionPolicy Bypass -File scripts\overnight.ps1 -Setup               tonight at 3:30 AM, once
@@ -59,24 +59,32 @@ function Step($name, $file, [scriptblock]$cmd) {
 $steps = @()
 $steps += Step 'Unit tests (npm test)' 'npm-test.txt' { npm.cmd test }
 $steps += Step 'Live site check (today)' 'test-live.txt' { node scripts\check-live.js }
+# the last run's flags must never be passed off as tonight's: start from none
+Remove-Item 'preview-events-flags.txt' -ErrorAction SilentlyContinue
 $steps += Step "Event choice, $Days new days" 'preview-events.txt' { node scripts\preview-days.js --events --fresh --random $Days }
 if (Test-Path 'preview-events-flags.txt') { Copy-Item 'preview-events-flags.txt' (Join-Path $out 'flags.txt') -Force }
+else { 'No flags file: the preview stopped before finishing a day.' | Out-File -FilePath (Join-Path $out 'flags.txt') -Encoding utf8 }
 Remove-Item Env:PABLE_ADMIN_KEY
 
 # summary.txt: what passed, how many flags, which days failed
 $test = Get-Content (Join-Path $out 'npm-test.txt') -ErrorAction SilentlyContinue
-$pass = ($test | Select-String '^# pass (\d+)').Matches.Groups[1].Value
-$fail = ($test | Select-String '^# fail (\d+)').Matches.Groups[1].Value
+# node:test prints "ℹ pass 50" (or "# pass 50" with the TAP reporter)
+$pass = ($test | Select-String '^\S*\s*pass (\d+)\s*$').Matches.Groups[1].Value
+$fail = ($test | Select-String '^\S*\s*fail (\d+)\s*$').Matches.Groups[1].Value
+if (-not $pass) { $pass = '?' }; if (-not $fail) { $fail = '?' }
 $prev = Get-Content (Join-Path $out 'preview-events.txt') -ErrorAction SilentlyContinue
-$flagLine = ($prev | Select-String 'Flagged across all days \((\d+)\)').Matches.Groups[1].Value
+# counted from the flag lines themselves, so a run that stopped part-way still reports what it found
+$flagLine = ($prev | Select-String '^\s+\u2691').Count
 $failedDays = ($prev | Select-String '^\s+(\d\d-\d\d): failed') | ForEach-Object { $_.Matches.Groups[1].Value } | Sort-Object -Unique
 $dayCount = ($prev | Select-String '^Preview \d\d-\d\d').Count
+$asked = $Days
+$stopped = $steps[2].Code -ne 0 -and $dayCount -lt $asked
 $lines = @(
   "Pable overnight tests - $($started.ToString('ddd MMM d, h:mm tt')) to $((Get-Date).ToString('h:mm tt'))",
   '',
   "Unit tests:   $pass passed, $fail failed",
   "Live check:   $(if ($steps[1].Code -eq 0) { 'ok' } else { 'problems - see test-live.txt' })",
-  "Event choice: $dayCount days checked, $(if ($flagLine) { $flagLine } else { 0 }) things flagged$(if ($failedDays) { ", failed: $($failedDays -join ', ')" })",
+  "Event choice: $dayCount days checked, $(if ($flagLine) { $flagLine } else { 0 }) things flagged$(if ($failedDays) { ", failed: $($failedDays -join ', ')" })$(if ($stopped) { " - STOPPED after $dayCount of $asked days, see the end of preview-events.txt" })",
   '',
   'Files:'
 ) + ($steps | ForEach-Object { "  $($_.File.PadRight(20)) $($_.Name) - exit $($_.Code), $($_.Minutes) min" }) + @('  flags.txt            every flagged event, one per line')

@@ -40,10 +40,21 @@ function daysFromArgs() {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// The site can drop a connection now and then (a redeploy, a proxy timeout): a reset or timeout is tried again
+// a few times, waiting longer each time, instead of ending the whole run
 async function api(p, opts = {}) {
-  const r = await fetch(BASE + p, { ...opts, headers: { 'x-admin-key': KEY, ...(opts.headers || {}) }, timeout: 60000 });
-  const body = await r.json().catch(() => ({}));
-  return { status: r.status, body };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await fetch(BASE + p, { ...opts, headers: { 'x-admin-key': KEY, ...(opts.headers || {}) }, timeout: 60000 });
+      const body = await r.json().catch(() => ({}));
+      return { status: r.status, body };
+    } catch (e) {
+      if (attempt >= 5 || !/ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|network timeout|request-timeout/i.test(`${e.code || ''} ${e.type || ''} ${e.message || ''}`)) throw e;
+      const wait = 15000 * (attempt + 1);
+      console.log(`  (${p.split('?')[0]}: ${e.code || e.type || e.message}, trying again in ${wait / 1000} s)`);
+      await sleep(wait);
+    }
+  }
 }
 
 (async () => {
@@ -52,8 +63,18 @@ async function api(p, opts = {}) {
   if (!days.length) { console.log('Which days? e.g.  npm run preview -- 07-20 12-07   or   npm run preview -- --random 2'); process.exit(1); }
   console.log(`Previewing ${days.join(', ')} on ${BASE}\n`);
   const summary = [], allFlags = [], retried = new Set();
+  // the flags file is written after every day, so a run that stops part-way still leaves this run's flags behind
+  // (never the last run's)
+  const saveFlags = (final = false) => {
+    if (!EVENTS_ONLY) return;
+    const out = allFlags.length ? allFlags.join('\n') : 'Nothing flagged.';
+    fs.writeFileSync('preview-events-flags.txt', out + '\n');
+    if (final) console.log(`\nFlagged across all days (${allFlags.length}), also saved as preview-events-flags.txt:\n` + out);
+  };
+  saveFlags();
   for (let di = 0; di < days.length; di++) {
     const day = days[di];
+    try {
     // wait for any build already running (the nightly one, or another preview)
     for (;;) {
       const r = await api(`/api/preview/build?day=${day}${EVENTS_ONLY ? '&events=1' : ''}`, { method: 'POST' });
@@ -79,6 +100,7 @@ async function api(p, opts = {}) {
       console.log(report);
       fs.writeFileSync(`preview-events-${day}.txt`, report);
       allFlags.push(...flags.map(f => `${day}  ${f}`));
+      saveFlags();
       summary.push(`${day}: ${flags.length} to look at · ${BASE}/?day=${day}`);
       continue;
     }
@@ -90,13 +112,14 @@ async function api(p, opts = {}) {
     fs.writeFileSync(`preview-report-${day}.txt`, report);
     const n = (report.match(/(\d+) things to look at/) || [])[1];
     summary.push(`${day}: ${n ? n + ' things to look at' : 'no problems found'} · see ${BASE}/?day=${day} · saved preview-report-${day}.txt`);
+    } catch (e) {
+      // one day going wrong (the site still unreachable after the retries) does not stop the others
+      console.log(`\n  ${day}: failed — ${e.code || e.message}\n`);
+      summary.push(`${day}: failed`);
+    }
   }
   console.log('Summary\n  ' + summary.join('\n  '));
-  if (EVENTS_ONLY) {
-    const out = allFlags.length ? allFlags.join('\n') : 'Nothing flagged.';
-    fs.writeFileSync('preview-events-flags.txt', out + '\n');
-    console.log(`\nFlagged across all days (${allFlags.length}), also saved as preview-events-flags.txt:\n` + out);
-  }
+  saveFlags(true);
 })().catch(e => { console.error(e); process.exit(1); });
 
 // ── Events-only report: the day's 20 events, their main article and kind, and anything that looks wrong ──
