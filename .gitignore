@@ -8,3 +8,6 @@ node_modules/
 # reports from npm run preview
 preview-report-*.txt
 preview-events-*.txt
+
+# results from scripts/overnight.ps1
+overnight/

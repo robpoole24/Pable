@@ -5,6 +5,7 @@
 //   npm run preview -- --events --random 15     only choose each day's 20 events (about a minute a day, no YouTube
 //                                               quota): checks event choice, main articles and kinds, and flags
 //                                               anything that looks wrong
+//   add --fresh to skip days that already have a saved report
 // Needs the admin key in this PowerShell window first:
 //   $env:PABLE_ADMIN_KEY = [System.Net.NetworkCredential]::new('', (Read-Host "Admin key" -AsSecureString)).Password
 // Each day takes about 10–20 minutes and uses YouTube quota (about 2,000–3,500 units of the 8,000 a day), so two or
@@ -24,8 +25,11 @@ const md = d => `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 function daysFromArgs() {
   const n = i => Math.max(1, Math.min(EVENTS_ONLY ? 40 : 5, parseInt(args[i + 1], 10) || 1));
   if (args.includes('--random')) {
-    const out = new Set(), count = n(args.indexOf('--random'));
-    while (out.size < count) { const d = new Date(2001, 0, 1 + Math.floor(Math.random() * 365)); out.add(md(d)); }
+    // --fresh: only days that have no saved report yet, so each run looks at new days
+    const seen = d => args.includes('--fresh') && fs.existsSync(`preview-${EVENTS_ONLY ? 'events' : 'report'}-${d}.txt`);
+    const left = Array.from({ length: 365 }, (_, i) => md(new Date(2001, 0, 1 + i))).filter(d => !seen(d));
+    const out = new Set(), count = Math.min(n(args.indexOf('--random')), left.length);
+    while (out.size < count) out.add(left[Math.floor(Math.random() * left.length)]);
     return [...out];
   }
   if (args.includes('--next')) {
