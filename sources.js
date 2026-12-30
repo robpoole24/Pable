@@ -411,7 +411,7 @@ function refreshCatalogs(force = false) {
     for (const c of channelList()) {
       const k = `pable:yt:cat:${c.handle.toLowerCase()}`;
       const cur = await rget(k);
-      const DLEN = c.kind === 'commentary' ? 1500 : 400;
+      const DLEN = 1500;   // the whole description, or near it: chapters and the places it names are often well down it
       if (!force && cur && cur.videos?.length && (cur.dlen || 400) >= DLEN && Date.now() - cur.at < CATALOG_DAYS * 86400000) { report.push(`${c.handle}: ${cur.videos.length} (fresh)`); continue; }
       try {
         let ch = await rget(`pable:yt:chan:${c.handle.toLowerCase()}`);

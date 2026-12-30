@@ -863,6 +863,9 @@ setTimeout(schedulePacificMidnight, 10000);
 // leaves room for and goes on the next day: a week ahead within a few days, then one day a night.
 const AHEAD_DAYS  = Math.max(0, Math.min(30, parseInt(process.env.PABLE_AHEAD_DAYS || '7', 10)));
 const AHEAD_UNITS = +process.env.PABLE_AHEAD_UNITS || 3500;
+// The rules a day was built with. Change this when event choice or matching changes in a way days already built ahead
+// should get: every coming day built with older rules is then built again (nearest first, as quota allows).
+const BUILD_RULES = '2026-12-30 video levels';
 let aheadState = { running: false };
 
 function pacificDatePlus(n) { const [y, m, d] = getTodayPacific().split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
@@ -887,7 +890,8 @@ async function dayStatus(date) {
   const fill = Object.fromEntries(FILL.map(k => [k, goodies.filter(g => g && filled(g[k])).length]));
   const meta = JSON.parse(await redis.get(`pable:ahead:${date}`).catch(() => null) || 'null') || {};
   const ready = goodies.filter(goodiesReady).length;
-  return { date, built: true, events: events.length, ready, complete: ready === events.length && events.length > 0,
+  const current = meta.rules === BUILD_RULES;
+  return { date, built: true, events: events.length, ready, complete: ready === events.length && events.length > 0 && current, rules: meta.rules || 'older', current,
     waitingOnYouTube: goodies.filter(g => g?._pending?.youtube || g?._pending?.music).length, builtAt: meta.builtAt || null, overrides: meta.overrides || [], fill };
 }
 
@@ -906,7 +910,7 @@ async function buildDay(date, { force = false, onEach = null } = {}) {
     await sources.refreshCatalogs().catch(e => sources.note('catalogues', e.message));
     await buildAndCacheAllGoodies(events, date, { ttl, onEach });
     const overrides = events.filter(e => e.override).map(e => `${e.year} ${String(e.pages?.[0]?.title || '').replace(/_/g, ' ')}`);
-    await redis.setEx(`pable:ahead:${date}`, ttl, JSON.stringify({ builtAt: new Date().toISOString(), events: events.length, overrides }));
+    await redis.setEx(`pable:ahead:${date}`, ttl, JSON.stringify({ builtAt: new Date().toISOString(), events: events.length, overrides, rules: BUILD_RULES }));
     return events.length;
   });
 }
@@ -916,7 +920,10 @@ async function buildAhead() {
   if (!redisReady() || !AHEAD_DAYS || buildInProgress) return;
   if (!(await redis.get(`pable:events:${CACHE_VERSION}:${getTodayPacific()}`).catch(() => null))) return;   // today comes first
   for (const date of aheadDates()) {
-    if ((await dayStatus(date)).complete) continue;
+    const st = await dayStatus(date);
+    if (st.complete) continue;
+    // built with older rules: choose its events and build its goodies again, so it is checked as it will really be
+    const again = st.built && !st.current;
     const yt = (await sources.status().catch(() => ({ youtube: {} }))).youtube || {};
     if (yt.budget && (yt.unitsToday || 0) + AHEAD_UNITS > yt.budget) {
       aheadState = { ...aheadState, running: false, waiting: `${date} waits for tomorrow's YouTube quota (${yt.unitsToday} of ${yt.budget} used today)` };
@@ -924,9 +931,9 @@ async function buildAhead() {
     }
     if (buildInProgress) return;
     buildInProgress = true;
-    aheadState = { running: true, date, phase: 'building', done: 0, started: new Date().toISOString() };
+    aheadState = { running: true, date, phase: again ? `rebuilding (built with ${st.rules} rules)` : 'building', done: 0, started: new Date().toISOString() };
     try {
-      const n = await buildDay(date, { onEach: (k, ev) => Object.assign(aheadState, { done: k, last: ev.pages?.[0]?.title || '' }) });
+      const n = await buildDay(date, { force: again, onEach: (k, ev) => Object.assign(aheadState, { done: k, last: ev.pages?.[0]?.title || '' }) });
       aheadState = { running: false, last: date, events: n, finished: new Date().toISOString() };
       console.log(`✓ Built ahead: ${date}`);
     } catch (e) {

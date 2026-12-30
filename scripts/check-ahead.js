@@ -33,7 +33,7 @@ const SHORT = { youtubeVideos: 'videos', newsreels: 'reels', newspapers: 'papers
   console.log('\n date        events ready  ' + Object.values(SHORT).map(s => s.padStart(8)).join('') + '  built');
   for (const d of days) {
     const fill = Object.keys(SHORT).map(k => String(d.fill?.[k] ?? '·').padStart(8)).join('');
-    console.log(` ${d.date}  ${String(d.events || '·').padStart(6)} ${String(d.built ? d.ready : '·').padStart(5)}  ${d.built ? fill : ''.padStart(96) + '  not built yet'}  ${d.builtAt ? d.builtAt.slice(0, 16).replace('T', ' ') : ''}${d.date === st.today ? '  (live)' : ''}${d.waitingOnYouTube ? `  ${d.waitingOnYouTube} waiting on YouTube` : ''}${d.overrides?.length ? `  overrides: ${d.overrides.join('; ')}` : ''}`);
+    console.log(` ${d.date}  ${String(d.events || '·').padStart(6)} ${String(d.built ? d.ready : '·').padStart(5)}  ${d.built ? fill : ''.padStart(96) + '  not built yet'}  ${d.builtAt ? d.builtAt.slice(0, 16).replace('T', ' ') : ''}${d.date === st.today ? '  (live)' : ''}${d.waitingOnYouTube ? `  ${d.waitingOnYouTube} waiting on YouTube` : ''}${d.built && d.current === false && d.date !== st.today ? '  built with older rules: will be built again' : ''}${d.overrides?.length ? `  overrides: ${d.overrides.join('; ')}` : ''}`);
   }
   console.log('\nNumbers are how many of the day\'s events have something in that section.');
   if (SUMMARY_ONLY) return;
