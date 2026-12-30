@@ -563,6 +563,64 @@ function descScore(desc, ctx, broadOK = true) {
   return 0;
 }
 
+// ─── What a video's description says ─────────────────────────────────────
+// Descriptions carry the context a title leaves out ("WWII in Colour, episode 7: … Omaha Beach, Pointe du Hoc"), but
+// also boilerplate: links, sponsors, "sign up to History Hit", lists of the channel's other videos. That is removed
+// first, so a promo or a list of other topics never makes a match.
+const BOILER = /https?:\/\/|www\.|\bsubscribe\b|\bpatreon\b|\bsponsor|\bmerch\b|\bsign up\b|\bjoin (?:the|us|our)\b|\bmembers?hip\b|\bfollow (?:us|me)\b|\binstagram\b|\btwitter\b|\bfacebook\b|\btiktok\b|\bdiscord\b|\bpodcast\b|\bnewsletter\b|©|all rights reserved|\blicen[cs]e|\bmusic by\b|\baffiliate\b|\bpromo code\b|\bcheck out\b|\bwatch (?:more|next|our)\b|\bplaylist\b|\bnetflix for history\b|@\w/i;
+function cleanDesc(desc) {
+  return String(desc || '').split(/\r?\n/).map(l => l.trim()).filter(l => l && !BOILER.test(l) && !/^#\w+(\s+#\w+)*$/.test(l)).join('\n');
+}
+// Chapters: "0:00 Intro / 12:31 The D-Day landings / 1:02:10 Aftermath" → [{ start: 751, label: 'The D-Day landings' }]
+function chaptersOf(desc) {
+  const out = [];
+  for (const line of String(desc || '').split(/\r?\n/)) {
+    const m = /^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:|•]?\s*(.{3,120})$/.exec(line);
+    if (!m) continue;
+    const start = m[1].split(':').map(Number).reduce((a, b) => a * 60 + b, 0);
+    out.push({ start, label: m[2].trim() });
+  }
+  return out.length >= 2 ? out : [];         // one timestamp is a mention, not a chapter list
+}
+// How specific a title is: 1 names the event itself, 2 its own place or people with the topic, 3 only the war (or, for
+// a broad page, only the whole war's name), 4 only a person. For a broad page ("World War II: …") the event itself is
+// one of its specific names (20); otherwise the event's own name or aliases (10) already are the event.
+const levelOf = (sc, ctx = {}) => ctx.broad ? (sc >= 20 ? 1 : sc >= 13 ? 2 : sc >= 8 ? 3 : 4) : (sc >= 10 ? 1 : sc >= 8 ? 3 : 4);
+
+/* The description's clues for one video, given how well its title alone names the event:
+   { score, level, start, chapter, otherEra }
+   • a chapter that names the event: the video plays from there, and counts as about the event (level 1)
+   • a title naming only the war or a person, with a description naming the event ("WWII in Colour: Victory in the
+     West" + "… the Normandy landings, Omaha Beach …"): level 2
+   • a weak title with a description clearly about another era: otherEra (dropped) */
+function descClues(desc, title, ctx, titleScore) {
+  const raw = String(desc || '');
+  const clean = cleanDesc(raw);
+  let score = titleScore, level = levelOf(titleScore, ctx), start = null, chapter = null;
+  if (level > 1) for (const c of chaptersOf(raw)) {
+    if (eraConflict(c.label, ctx.year)) continue;
+    const cs = nameScore(c.label, ctx);
+    if (levelOf(cs, ctx) === 1) { score = Math.max(score, cs); level = 1; start = c.start; chapter = c.label; break; }
+  }
+  const ds = descScore(clean, ctx, false);                  // a specific name of a broad page's event (8)
+  const ev = descScore(clean, ctx, true);                   // …or the event's own name or aliases (5), the war (4)
+  const namesEvent = ds === 8 || (!ctx.broad && ev === 5);
+  if (start == null && level > 2 && namesEvent) { level = 2; score = Math.max(score, titleScore >= 6 ? titleScore + 1 : 9); }
+  const otherEra = level > 1 && !namesEvent && clean.length > 40 && eraConflict(clean, ctx.year);
+  return { score, level, start, chapter, otherEra };
+}
+// Fill from level 1 down; levels 3 and 4 only while fewer than the target are shown. The rest is the reserve.
+function fillByLevel(list, target, cap = 50) {
+  const out = [], reserve = [];
+  for (const lv of [1, 2, 3, 4]) {
+    const these = list.filter(v => (v.level || 4) === lv).sort((a, b) => (b.rank || 0) - (a.rank || 0));
+    for (const v of these) {
+      if (out.length < cap && (lv <= 2 || out.length < target)) out.push(v); else reserve.push(v);
+    }
+  }
+  return { videos: out, reserve: reserve.slice(0, 15) };
+}
+
 const PERIOD_VAGUE = new Set(['medieval', 'renaissance', 'baroque']);
 function periodFits(text, ctx) {
   const n = ' ' + norm(text) + ' ';
@@ -596,10 +654,13 @@ async function catalogMatches(ctx) {
         const film = films.filmInTitle(v.t, filmList);
         if (film) { const fs = film.specific ? 14 : 9; fun.push({ s: fs, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, 'film', fs), film: film.title } }); continue; }
       }
-      const ns = nameScore(v.t, ctx);
-      if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: fromCatalog(v, ch, 'name', ns + 1) }); continue; }
+      const ns0 = nameScore(v.t, ctx);
+      const clue = ns0 >= 6 || v.d ? descClues(v.d, v.t, ctx, ns0) : { score: ns0, level: levelOf(ns0, ctx), start: null };
+      if (clue.otherEra) continue;
+      const ns = clue.score;
+      if (ns >= 6) { into.push({ s: ns + 1, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, clue.start != null ? 'chapter' : ns > ns0 ? 'description' : 'name', ns + 1), level: clue.level ?? levelOf(ns, ctx), ...(clue.start != null ? { start: clue.start, chapter: clue.chapter } : {}) } }); continue; }
       const ds = descScore(ch.kind === 'commentary' ? v.d : (v.d || '').slice(0, 150), ctx, ch.kind === 'commentary');
-      if (ds && !eraConflict(v.t, ctx.year)) { into.push({ s: ds, subs: ch.subs || 0, v: fromCatalog(v, ch, 'description', ds) }); continue; }
+      if (ds && !eraConflict(v.t, ctx.year)) { into.push({ s: ds, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, 'description', ds), level: ds === 8 || (!ctx.broad && ds === 5) ? 2 : 3 } }); continue; }
       // fun channels: a segment dated to the event's own year ("The 1914 Christmas Truce")
       if (funCh && ctx.year >= 1500 && !eraConflict(v.t, ctx.year) && [...norm(v.t).matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].some(m => +m[1] === ctx.year)) {
         fun.push({ s: 4, subs: ch.subs || 0, v: fromCatalog(v, ch, 'year', 4) }); continue;
@@ -629,11 +690,17 @@ async function catalogMatches(ctx) {
 const minSubs  = () => parseInt(process.env.YT_MIN_SUBS  || '25000', 10);
 const minViews = () => parseInt(process.env.YT_MIN_VIEWS || '3000', 10);
 async function ytStats(videoIds, channelIds) {
-  const views = {}, subs = {};
+  const views = {}, subs = {}, descs = {}, secs = {};
   const vids = uniq(videoIds), chans = uniq(channelIds);
   if (vids.length) {
-    const d = await yt('videos', { part: 'statistics', id: vids.join(','), maxResults: 50 }, 1);
-    for (const it of d.items || []) views[it.id] = num(it.statistics?.viewCount);
+    // the full description and the length come with the views at no extra cost (one unit for up to 50 videos)
+    const d = await yt('videos', { part: 'statistics,snippet,contentDetails', id: vids.join(','), maxResults: 50 }, 1);
+    for (const it of d.items || []) {
+      views[it.id] = num(it.statistics?.viewCount);
+      descs[it.id] = decode(it.snippet?.description || '').slice(0, 3000);
+      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(it.contentDetails?.duration || '');
+      if (m) secs[it.id] = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+    }
   }
   const need = [];
   for (const c of chans) { const hit = await rget(`pable:yt:chstat:${c}`); if (hit) subs[c] = hit.subs; else need.push(c); }
@@ -644,7 +711,7 @@ async function ytStats(videoIds, channelIds) {
       subs[it.id] = v; await rset(`pable:yt:chstat:${it.id}`, { subs: v }, 30 * 86400);
     }
   }
-  return { views, subs };
+  return { views, subs, descs, secs };
 }
 
 async function ytSearch(q, ctx) {
@@ -656,8 +723,8 @@ async function ytSearch(q, ctx) {
   const raw = (d.items || []).filter(it => it.id?.videoId);
   const st = await ytStats(raw.map(it => it.id.videoId), raw.map(it => it.snippet?.channelId));
   const items = raw.map(it => ({ id: it.id.videoId, title: decode(it.snippet?.title), channel: it.snippet?.channelTitle,
-    thumb: it.snippet?.thumbnails?.medium?.url || '', desc: decode(it.snippet?.description || '').slice(0, 200),
-    subs: st.subs[it.snippet?.channelId] ?? null, views: st.views[it.id.videoId] ?? null }));
+    thumb: it.snippet?.thumbnails?.medium?.url || '', desc: st.descs?.[it.id.videoId] || decode(it.snippet?.description || '').slice(0, 200),
+    secs: st.secs?.[it.id.videoId] ?? null, subs: st.subs[it.snippet?.channelId] ?? null, views: st.views[it.id.videoId] ?? null }));
   await rset(k, items, (items.length ? TOPIC_DAYS : 7) * 86400);
   await videofinds.remember(items, { query: q, event: ctx?.key || '' }).catch(() => {});   // every result, for next time
   return items;
@@ -676,21 +743,27 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
     const period = lead(picked.cooking, matchedPeriod);
     let pending = false;
     // what happened, for the YouTube log: where videos came from and why others were dropped
-    const why = { notAbout: 0, shorts: 0, songOrTrailer: 0, smallChannel: 0, fewViews: 0, kept: 0, fromSmaller: 0 };
+    const why = { notAbout: 0, otherEra: 0, shorts: 0, songOrTrailer: 0, smallChannel: 0, fewViews: 0, kept: 0, fromSmaller: 0, chapters: 0, liftedByDescription: 0 };
     const held = [];
     const add = (items, source = 'search') => {
       let kept = 0;
       for (const v of items) {
         if (videos.length >= 70) break;
         if (videos.some(x => x.id === v.id) || funVideos.some(x => x.id === v.id)) continue;
-        const sc = nameScore(v.title + ' ' + (v.desc || ''), ctx);
+        // the title first; then the description's clues (a chapter about the event, the event named, another era)
+        const ts = nameScore(v.title, ctx);
+        const clue = descClues(v.desc, v.title, ctx, ts);
+        const sc = clue.score;
+        if (clue.otherEra) { why.otherEra++; continue; }
         if (sc < 6) { why.notAbout++; continue; }                                                   // must actually be about the event
-        if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || ''))) { why.shorts++; continue; }     // one-minute clips
+        if (/#shorts?\b/i.test(v.title + ' ' + (v.desc || '')) || (v.secs != null && v.secs <= 60)) { why.shorts++; continue; }     // one-minute clips
+        if (clue.start != null) why.chapters++; else if (sc > ts) why.liftedByDescription++;
         if (NOT_HISTORY_VIDEO.test(v.title)) { why.songOrTrailer++; continue; }                     // songs named after the event, trailers
         // smaller channels and less-watched videos are held back, and used only if the event would otherwise have few videos
-        if (v.subs != null && v.subs < minSubs()) { why.smallChannel++; held.push({ v, sc, source }); continue; }
-        if (v.views != null && v.views < minViews()) { why.fewViews++; held.push({ v, sc, source }); continue; }
-        const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: source, subs: v.subs ?? null, views: v.views ?? null, rank: sc };
+        if (v.subs != null && v.subs < minSubs()) { why.smallChannel++; held.push({ v, sc, source, level: clue.level }); continue; }
+        if (v.views != null && v.views < minViews()) { why.fewViews++; held.push({ v, sc, source, level: clue.level }); continue; }
+        const item = { id: v.id, title: v.title, channel: v.channel, thumb: v.thumb, why: source, subs: v.subs ?? null, views: v.views ?? null, rank: sc, level: clue.level,
+          ...(clue.start != null ? { start: clue.start, chapter: clue.chapter } : {}) };
         kept++; why.kept++;
         if (FUN_CHANNEL.test(v.channel || '')) { if (!funVideos.some(x => x.id === v.id)) funVideos.push(item); continue; }
         videos.push(item);
@@ -729,20 +802,25 @@ async function youtubeFor(ctx, { fresh = false } = {}) {
       for (const h of extra) {
         if (videos.length >= FEW * 2) break;
         if (videos.some(x => x.id === h.v.id) || funVideos.some(x => x.id === h.v.id)) continue;
-        videos.push({ id: h.v.id, title: h.v.title, channel: h.v.channel, thumb: h.v.thumb, why: h.source + '-small', subs: h.v.subs ?? null, views: h.v.views ?? null, rank: h.sc - 1 });
+        videos.push({ id: h.v.id, title: h.v.title, channel: h.v.channel, thumb: h.v.thumb, why: h.source + '-small', subs: h.v.subs ?? null, views: h.v.views ?? null, rank: h.sc - 1, level: h.level || levelOf(h.sc, ctx) });
         why.fromSmaller++;
       }
     }
     videofinds.log(pacificDate(), { event: ctx.key, year: ctx.year, fromLists, fromLibrary, curated: picked.videos.length + picked.fun.length,
       searches: searches.length ? searches : (q1 ? `skipped: ${videos.length} already` : 'no search words'), dropped: why, final: videos.length, fun: funVideos.length, pending }).catch(() => {});
     videos.sort((a, b) => (b.rank || 0) - (a.rank || 0));               // specific at the front, general at the end
-    videos.splice(50);
+    // narrow first: the event itself, then its own place, people or name; the whole war and people alone only to reach
+    // the target. What doesn't make it is kept as the reserve, to replace a video that is taken down.
+    const TARGET = parseInt(process.env.YT_TARGET || '12', 10);
+    const filledBy = fillByLevel(videos.map(v => ({ ...v, level: v.level || (v.why === 'curated' || v.curated ? 1 : levelOf(v.rank || 0, ctx)) })), TARGET, 50);
+    videos.splice(0, videos.length, ...filledBy.videos);
+    const levels = { 1: 0, 2: 0, 3: 0, 4: 0 }; for (const v of videos) levels[v.level]++;
     funVideos.sort((a, b) => (b.rank || 0) - (a.rank || 0));
-    return { videos, funVideos: funVideos.slice(0, 40), periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 40), pending };
+    return { videos, reserve: filledBy.reserve, levels, funVideos: funVideos.slice(0, 40), periodVideos: period.filter(v => !videos.some(x => x.id === v.id)).slice(0, 40), pending };
   };
   if (fresh) return run();
   // Only keep complete answers long-term; a run cut short by quota is retried later
-  const k = `pable:topic:v7:yt:${norm(ctx.key).slice(0, 160)}`;
+  const k = `pable:topic:v8:yt:${norm(ctx.key).slice(0, 160)}`;   // v8: levels, description clues, chapters
   const hit = await rget(k);
   if (hit && !hit.v.pending) return hit.v;
   const v = await run();
@@ -1307,4 +1385,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { cleanDesc, chaptersOf, descClues, levelOf, fillByLevel, searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

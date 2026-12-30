@@ -283,6 +283,9 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     const curatedVids = (curated.videos||[]).map(v => ({ id:v.id, title:v.title, channel:v.channel,
       thumb:`https://img.youtube.com/vi/${v.id}/mqdefault.jpg`, why:'curated' }));
     goodies.youtubeVideos = [...curatedVids, ...yt.videos.filter(v => !curatedVids.some(c => c.id === v.id))].slice(0,50);
+    // the next-best videos, to replace one taken down before the day goes live; and how specific the shown ones are
+    goodies.youtubeReserve = (yt.reserve || []).filter(v => !goodies.youtubeVideos.some(x => x.id === v.id));
+    goodies.youtubeLevels = yt.levels || null;
     goodies.periodVideos  = yt.periodVideos;
     goodies.funVideos     = yt.funVideos || [];
     if (yt.pending) goodies._pending = { ...(goodies._pending||{}), youtube: true };

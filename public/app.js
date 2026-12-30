@@ -968,12 +968,13 @@ function openVideoModal(v, opener) {
   m.innerHTML = `
     <div class="vmodal-box">
       <button class="vmodal-x" id="vmodal-x" aria-label="Close video">✕</button>
-      <div class="vmodal-frame"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&rel=0&cc_load_policy=1&playsinline=1&hl=en"
+      <div class="vmodal-frame"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&rel=0&cc_load_policy=1&playsinline=1&hl=en${v.start ? `&start=${+v.start}` : ''}"
         title="${escH(v.title || 'YouTube video')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
       <div class="vmodal-meta">
         <div class="vmodal-title">${escH(v.title || '')}</div>
         <div class="vmodal-channel">${escH(v.channel || '')}${isFunChannel(v) ? ' <em class="fun-badge">Fun History</em>' : ''}
-          · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank" rel="noopener">Watch on YouTube</a></div>
+          · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}${v.start ? `&t=${+v.start}s` : ''}" target="_blank" rel="noopener">Watch on YouTube</a></div>
+        ${v.start ? `<div class="vmodal-chapter">Starts at ${Math.floor(v.start / 3600) ? Math.floor(v.start / 3600) + ':' + String(Math.floor(v.start / 60) % 60).padStart(2, '0') : Math.floor(v.start / 60)}:${String(v.start % 60).padStart(2, '0')}${v.chapter ? ` — ${escH(v.chapter)}` : ''}</div>` : ''}
         ${isFunChannel(v) ? `<div class="fun-note">${escH(FUN_NOTE)}</div>` : ''}
       </div>
     </div>`;

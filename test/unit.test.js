@@ -489,3 +489,37 @@ test('newspapers: the Guardian keeps only articles about the event, from its own
     assert.deepEqual(await guardianFor({ year: 1972, month: 1, day: 30, names: ['Bloody Sunday'], text: 'x' }, { get }), []);
   } finally { if (was === undefined) delete process.env.GUARDIAN_API_KEY; else process.env.GUARDIAN_API_KEY = was; }
 });
+
+// ─── Videos: what the description says, and narrow before broad ───────────
+test('videos: descriptions lose their boilerplate, and chapters are read', () => {
+  const { cleanDesc, chaptersOf } = require('../sources')._test;
+  assert.equal(cleanDesc('A real line\nSubscribe now!\nhttps://x.y\n#ww2 #history\nSign up to History Hit\nAnother real line'), 'A real line\nAnother real line');
+  assert.deepEqual(chaptersOf('0:00 Intro\n14:05 Pearl Harbor\n1:02:30 - D-Day: The Normandy landings'),
+    [{ start: 0, label: 'Intro' }, { start: 845, label: 'Pearl Harbor' }, { start: 3750, label: 'D-Day: The Normandy landings' }]);
+  assert.deepEqual(chaptersOf('Filmed at 10:30 in the morning.'), [], 'one time is a mention, not chapters');
+});
+
+test('videos: the description lifts a war-level video that is about the event, starts a chapter, and drops another era', () => {
+  const S = require('../sources'), T = S._test;
+  const ctx = S.contextFor({ year: 1944, text: 'World War II: Operation Overlord begins: Allied troops land on the beaches of Normandy.', pages: [{ title: 'Normandy_landings' }, { title: 'Operation_Overlord' }], altNames: ['D-Day'], wars: ['World War II'] });
+  const clue = (t, d) => T.descClues(d, t, ctx, T.nameScore(t, ctx));
+  assert.equal(clue('D-Day: The Normandy Landings Explained', 'Join our Patreon https://patreon.com').level, 1);
+  assert.equal(clue('WWII in Colour: Victory in the West', 'The last year in Europe: the Normandy landings, Omaha Beach, the Rhine.').level, 2);
+  assert.equal(clue('World War II: The Eastern Front', 'Germany and the Soviet Union, 1941 to 1945.').level, 3);
+  const ch = clue('World War II: The Complete Story', '0:00 Intro\n14:05 Pearl Harbor\n1:02:30 D-Day: The Normandy landings\n1:30:00 Berlin');
+  assert.equal(ch.level, 1); assert.equal(ch.start, 3750);
+  assert.equal(clue('World War II: The Eastern Front', 'Sign up to History Hit https://x — the Normandy landings box set').level, 3, 'a promo line does not count');
+});
+
+test('videos: fill from the event down; the war and people alone only to reach the target, the rest kept in reserve', () => {
+  const { fillByLevel } = require('../sources')._test;
+  const v = (id, level, rank = 10) => ({ id, level, rank });
+  const many = [v('e1', 1), v('e2', 1), ...Array.from({ length: 12 }, (_, i) => v('w' + i, 3)), v('p1', 4)];
+  const a = fillByLevel(many, 12);
+  assert.equal(a.videos.length, 12); assert.deepEqual(a.videos.slice(0, 2).map(x => x.id), ['e1', 'e2']);
+  assert.ok(a.reserve.some(x => x.id === 'p1'), 'what did not fit is the reserve');
+  const specific = [...Array.from({ length: 14 }, (_, i) => v('e' + i, 1)), v('w', 3)];
+  const b = fillByLevel(specific, 12);
+  assert.equal(b.videos.length, 14, 'every video about the event itself is shown');
+  assert.ok(!b.videos.some(x => x.id === 'w'), 'no war-level video once the event has enough of its own');
+});
