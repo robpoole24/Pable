@@ -628,6 +628,13 @@ function periodFits(text, ctx) {
   return words.some(w => w && n.includes(' ' + w + ' '));
 }
 
+// Movie reviews, narrow first: with `target` films about the event itself reviewed, reviews of films about the whole
+// war are left out (Gods and Generals for Fredericksburg, not Glory or Free State of Jones)
+function narrowFilms(items, target = 3) {
+  const own = new Set(items.filter(x => x.v.film && x.v.level === 1).map(x => x.v.film));
+  return own.size >= target ? items.filter(x => !(x.v.film && x.v.level === 3)) : items;
+}
+
 async function catalogMatches(ctx) {
   const cats = await loadCatalogs();
   const direct = [], period = [], fun = [];
@@ -652,7 +659,7 @@ async function catalogMatches(ctx) {
       }
       if (ch.kind === 'commentary' && filmList.length) {
         const film = films.filmInTitle(v.t, filmList);
-        if (film) { const fs = film.specific ? 14 : 9; fun.push({ s: fs, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, 'film', fs), film: film.title } }); continue; }
+        if (film) { const fs = film.specific ? 14 : 9; fun.push({ s: fs, subs: ch.subs || 0, v: { ...fromCatalog(v, ch, 'film', fs), film: film.title, level: film.specific ? 1 : 3 } }); continue; }
       }
       const ns0 = nameScore(v.t, ctx);
       const clue = ns0 >= 6 || v.d ? descClues(v.d, v.t, ctx, ns0) : { score: ns0, level: levelOf(ns0, ctx), start: null };
@@ -683,7 +690,9 @@ async function catalogMatches(ctx) {
     return out.map(x => x.v).filter((v, i, arr) => arr.findIndex(z => z.id === v.id) === i).slice(0, n);
   };
   const sorted = a => a.sort((x, y) => (y.s - x.s) || (y.subs - x.subs));
-  return { direct: mixed(sorted(direct), 50, 25), period: varied(top(period, 80), 40), fun: mixed(sorted(fun), 40) };
+  // movie reviews, narrow first: with FILM_TARGET (3) reviews of films about the event itself, none of films about the whole war
+  const funKept = narrowFilms(fun, parseInt(process.env.FILM_TARGET || '3', 10));
+  return { direct: mixed(sorted(direct), 50, 25), period: varied(top(period, 80), 40), fun: mixed(sorted(funKept), 40) };
 }
 
 // Is each video still there and playable on Pable? 1 unit for up to 50. → Map id → { ok, why }. A failed call throws:
@@ -1405,4 +1414,4 @@ async function status() {
 
 module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, ytAvailability, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
-  _test: { cleanDesc, chaptersOf, descClues, levelOf, fillByLevel, searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
+  _test: { narrowFilms, cleanDesc, chaptersOf, descClues, levelOf, fillByLevel, searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };

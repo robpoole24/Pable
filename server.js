@@ -402,11 +402,12 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
     const pageTitleClean = pageTitle.replace(/_/g, ' ').replace(/,.*/, '').trim();
     // A broad page ("World War I"): books about this event's own place or battle come first, then the war
     const specQ = ctx.broad ? [...(ctx.specificNames || []), ...(ctx.countries || []).slice(0, 1).map(c => `${c} ${pageTitleClean}`)] : [];
-    const queries = [...new Set([
-      ...specQ,
-      pageTitleClean.split(' ').slice(0,4).join(' '),  // e.g. "United States Post Office"
-      ...allPeople.slice(0,1)                           // e.g. "Benjamin Franklin" as fallback
-    ])].filter(Boolean);
+    // narrow first: the event's own battle or place (1), the page itself (1, or 3 when the page is the whole war), a person
+    // (4). A wider search runs only while fewer than BOOK_TARGET (6) books have been found.
+    const BOOK_TARGET = parseInt(process.env.BOOK_TARGET || '6', 10);
+    const queries = [];
+    for (const [q, level] of [...specQ.map(q => [q, 1]), [pageTitleClean.split(' ').slice(0,4).join(' '), ctx.broad ? 3 : 1], ...allPeople.slice(0,1).map(q => [q, 4])])
+      if (q && !queries.some(x => x.q === q)) queries.push({ q, level });
     // A book fits when its title has the topic as whole words ("World War I", "WWI", "Great War"),
     // never as part of another word ("War of the Worlds" is not about World War I)
     const wordsOf = t => ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
@@ -429,8 +430,9 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
       books.push({ ...b, source:'Curated' });
     }
 
-    for (const q of queries.slice(0,4)) {
+    for (const { q, level } of queries.slice(0,4)) {
       if (books.length >= 20) break;
+      if (level >= 3 && books.length >= BOOK_TARGET) break;          // enough about the event itself: no wider books
       // Open Library
       const olData = await apiFetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=key,title,author_name,first_publish_year,cover_i`).catch(()=>({docs:[]}));
       for (const b of (olData.docs||[])) {
@@ -439,7 +441,7 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
         if (seen.has(t)) continue; seen.add(t);
         books.push({ title:b.title, author:b.author_name?.[0]||'Unknown', year:b.first_publish_year,
           coverUrl:b.cover_i?`https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg`:null,
-          url:b.key?`https://openlibrary.org${b.key}`:null, source:'Open Library' });
+          url:b.key?`https://openlibrary.org${b.key}`:null, source:'Open Library', level });
       }
       // Google Books
       if (booksKey) {
@@ -451,11 +453,11 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
           books.push({ title:vol.title, author:vol.authors?.[0]||'Unknown',
             year:vol.publishedDate?.substring(0,4),
             coverUrl:vol.imageLinks?.thumbnail?.replace('http://','https://')||null,
-            url:vol.infoLink||null, source:'Google Books' });
+            url:vol.infoLink||null, source:'Google Books', level });
         }
       }
     }
-    goodies.books = books.slice(0,20);
+    goodies.books = books.map(b => ({ ...b, level: b.level || 1 })).sort((a, b) => a.level - b.level).slice(0,20);   // curated first, then narrowest
   } catch {}
 
   // ── Newspapers — pages from the days right after the event that report it, with the story marked ──
@@ -866,7 +868,7 @@ const AHEAD_DAYS  = Math.max(0, Math.min(30, parseInt(process.env.PABLE_AHEAD_DA
 const AHEAD_UNITS = +process.env.PABLE_AHEAD_UNITS || 3500;
 // The rules a day was built with. Change this when event choice or matching changes in a way days already built ahead
 // should get: every coming day built with older rules is then built again (nearest first, as quota allows).
-const BUILD_RULES = '2026-12-30 video levels';
+const BUILD_RULES = '2026-12-30 levels in every section';
 let aheadState = { running: false };
 
 function pacificDatePlus(n) { const [y, m, d] = getTodayPacific().split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }

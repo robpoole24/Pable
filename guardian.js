@@ -21,8 +21,9 @@ async function guardianFor({ year, month, day, names = [], text = '', person = f
   // the paper's coverage at the time — from the day before to ten days after — not this week's news about the same name
   const from = iso(new Date(+when - 86400000)), to = iso(new Date(+when + 10 * 86400000));
   const out = [];
-  for (const q of queriesFor(names, text, { person })) {
+  for (const [qi, q] of queriesFor(names, text, { person }).entries()) {
     if (out.length >= max) break;
+    const level = qi < 2 ? 1 : 2;
     const ck = `pable:guardian:v2:${q.toLowerCase()}|${from}|${to}`;
     let items = null;
     if (cache) { try { const hit = await cache.get(ck); if (hit) items = JSON.parse(hit); } catch (_) {} }
@@ -38,7 +39,7 @@ async function guardianFor({ year, month, day, names = [], text = '', person = f
       if (out.length >= max || out.some(o => o.url === x.url)) continue;
       const t = `${x.headline || ''} ${x.trail || ''}`.toLowerCase();
       if (words.length && !words.some(w => t.includes(w))) continue;      // not about this event
-      out.push(x);
+      out.push({ ...x, level });
     }
   }
   return out;

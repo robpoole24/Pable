@@ -57,6 +57,10 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
     if (y >= 1910 && y <= 1969 && !count(g.newsreels)) problems.push(`#${i + 1} ${title} (${y}): no newsreels`);
     // the Times' archive runs from 1851, the Guardian's free archive from 1999: between them every event since 1900
     if (y >= 1900 && !count(g.nyt) && !(y >= 1999 && count(g.guardian))) problems.push(`#${i + 1} ${title} (${y}): no NYT${y >= 1999 ? ' or Guardian' : ''} articles`);
+    // narrow first: videos only about the whole war or a person, when the event should have its own
+    const lv = g.youtubeLevels;
+    if (lv && count(g.youtubeVideos) && !(lv[1] || lv['1']) && !(lv[2] || lv['2'])) problems.push(`#${i + 1} ${title}: videos only about the war or a person, none about the event itself`);
+    if (g._recheck?.removed?.length) problems.push(`#${i + 1} ${title}: ${g._recheck.removed.length} video(s) taken down since it was built, ${g._recheck.replaced.length + (g._recheck.added || []).length} replaced`);
     const filled = counts.filter(Boolean).length;
     if (filled < 4) problems.push(`#${i + 1} ${title}: only ${filled} sections have anything`);
   }

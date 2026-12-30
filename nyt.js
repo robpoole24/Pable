@@ -92,8 +92,9 @@ async function nytFor({ year, month, day, names = [], text = '', person = false 
   const after = year < 1900 ? 21 : 10;
   const begin = ymd(new Date(+when - 86400000)), end = ymd(new Date(+when + after * 86400000));
   const out = [];
-  for (const q of queries) {
+  for (const [qi, q] of queries.entries()) {
     if (out.length >= Math.min(max, 3)) break;          // three good articles are enough: save the key's 500 a day
+    const level = qi < 2 ? 1 : 2;                        // the title or the name the papers printed: the event; the sentence's other name: its place or people
     const ck = `pable:nyt:v2:${q.toLowerCase()}|${begin}|${end}`;
     let docs = null;
     if (cache) { try { const hit = await cache.get(ck); if (hit) docs = JSON.parse(hit); } catch (_) {} }
@@ -113,7 +114,7 @@ async function nytFor({ year, month, day, names = [], text = '', person = false 
     for (const x of docs) {
       if (out.length >= max || out.some(o => o.url === x.url)) continue;
       if (words.length && !mentions({ headline: { main: x._text } }, words)) continue;     // not about this event
-      const { _text, ...item } = x; out.push(item);
+      const { _text, ...item } = x; out.push({ ...item, level });
     }
   }
   return out;

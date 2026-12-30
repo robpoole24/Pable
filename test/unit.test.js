@@ -484,6 +484,7 @@ test('newspapers: the Guardian keeps only articles about the event, from its own
   try {
     const got = await guardianFor({ year: 2013, month: 12, day: 29, names: ['December 2013 Volgograd bombings'], text: 'A suicide bomber kills 16 at the Volgograd-1 railway station.' }, { get });
     assert.deepEqual(got.map(x => x.url), ['https://g/1']);
+    assert.equal(got[0].level, 1, 'found by the event\'s own name: level 1');
     assert.ok(asked[0].includes('from-date=2013-12-28') && asked[0].includes('to-date=2014-01-08'), 'the days around the event, not today');
     assert.ok(asked.some(u => u.includes('"Volgograd"')), 'searched the name the papers used');
     assert.deepEqual(await guardianFor({ year: 1972, month: 1, day: 30, names: ['Bloody Sunday'], text: 'x' }, { get }), []);
@@ -552,4 +553,17 @@ test('recheck: a video taken down is replaced like for like from the reserve; wi
   const t = topUp(r3.goodies, [v('war', 3), v('ev', 1), v('b0', 1)], { target: 3 });
   assert.deepEqual(t.goodies.youtubeVideos.map(x => x.id), ['b0', 'ev', 'war']);
   assert.deepEqual(t.added.map(x => x.id), ['ev', 'war']);
+});
+
+test('movie reviews: with three reviews of films about the event itself, none of films about the whole war', () => {
+  const films = require('../films');
+  const { narrowFilms } = require('../sources')._test;
+  const list = films.filmsFor(1862, 'American Civil War: Battle of Fredericksburg, Stonewall Jackson');
+  assert.ok(list.find(f => f.title === 'Gods and Generals').specific, 'a film about the battle itself');
+  assert.ok(list.some(f => !f.specific), 'and films about the whole war that year');
+  const it = (film, level) => ({ s: level === 1 ? 14 : 9, v: { id: film, film, level } });
+  const three = [it('A', 1), it('B', 1), it('C', 1), it('Glory', 3)];
+  assert.deepEqual(narrowFilms(three, 3).map(x => x.v.film), ['A', 'B', 'C']);
+  const one = [it('A', 1), it('Glory', 3)];
+  assert.equal(narrowFilms(one, 3).length, 2, 'too few about the event: the whole-war reviews stay');
 });
