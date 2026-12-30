@@ -904,5 +904,119 @@
 "text": "Members of the Aum Shinrikyo cult release sarin gas in Matsumoto, Japan. Seven people are killed, 660 injured.",
 "title": "Matsumoto_sarin_attack",
 "description": "1994 terrorist attack in Japan"
+},
+{
+"want": "disaster",
+"text": "The Soviet liner MS Mikhail Lermontov runs aground in the Marlborough Sounds, New Zealand.",
+"title": "MS_Mikhail_Lermontov",
+"description": "Soviet cruise liner wrecked in the Marlborough Sounds, New Zealand"
+},
+{
+"want": "science",
+"text": "Insulin becomes generally available for use by people with diabetes.",
+"title": "Insulin",
+"description": "Peptide hormone"
+},
+{
+"want": "politics",
+"text": "The Louisiana Purchase is completed at a ceremony in New Orleans.",
+"title": "Louisiana_Purchase",
+"description": "1803 US territorial acquisition from France"
+},
+{
+"want": "crime",
+"text": "Adolf Hitler is released from Landsberg Prison.",
+"title": "Adolf_Hitler",
+"description": "Dictator of Germany from 1933 to 1945"
+},
+{
+"want": "politics",
+"text": "Cheka, the first Soviet secret police force, is founded.",
+"title": "Cheka",
+"description": "Soviet secret police (1917–1922)"
+},
+{
+"want": "crime",
+"text": "Bill Cosby is sentenced to three to ten years in prison for aggravated sexual assault.",
+"title": "Bill_Cosby",
+"description": "American entertainer (born 1937)"
+},
+{
+"want": "science",
+"text": "Two Imperial Iranian Air Force F-4 Phantom II jets fly out to investigate an unidentified flying object.",
+"title": "1976_Tehran_UFO_incident",
+"description": "Sighting of a UFO over Tehran, Iran"
+},
+{
+"want": "crime",
+"text": "Slobodan Milošević is extradited to the ICTY in The Hague to stand trial.",
+"title": "Slobodan_Milošević",
+"description": "Yugoslav and Serbian politician (1941–2006)"
+},
+{
+"want": "politics",
+"text": "Romania cedes Bessarabia and Northern Bukovina to the Soviet Union after facing an ultimatum.",
+"title": "Bessarabia",
+"description": "Historical region in Moldova and Ukraine"
+},
+{
+"want": "religion",
+"text": "Martin Luther becomes a doctor of theology.",
+"title": "Martin_Luther",
+"description": "German priest, theologian and author (1483–1546)"
+},
+{
+"want": "culture",
+"text": "Johann Sebastian Bach leads the first performance of his cantata for Pentecost, Erschallet, ihr Lieder, BWV 17",
+"title": "Johann_Sebastian_Bach",
+"description": "German composer (1685–1750)"
+},
+{
+"want": "politics",
+"text": "The Paris Commune falls after two months.",
+"title": "Paris_Commune",
+"description": "1871 revolutionary city council in France"
+},
+{
+"want": "politics",
+"text": "Arizona is organized as a United States territory.",
+"title": "Arizona",
+"description": "U.S. state"
+},
+{
+"want": "politics",
+"text": "Alaska is purchased from Russia for $7.2 million, about two cents/acre ($4.19/km2), by United States Secretary",
+"title": "Alaska_Purchase",
+"description": "1867 sale by Russia to the United States"
+},
+{
+"want": "religion",
+"text": "Guru Gobind Singh establishes the Khalsa in Anandpur Sahib, Punjab.",
+"title": "Guru_Gobind_Singh",
+"description": "Tenth Sikh guru from 1675 to 1708"
+},
+{
+"want": "politics",
+"text": "Caliph al-Muttaqi is blinded and deposed by the Turkish general Tuzun.",
+"title": "Al-Muttaqi",
+"description": "Abbasid Caliph in Baghdad (r. 940–944)"
+},
+{
+"want": "culture",
+"text": "Fritz Lang's futuristic film Metropolis is released in Germany.",
+"title": "Metropolis_(1927_film)",
+"description": "German silent science-fiction film"
+},
+{
+"want": "war",
+"text": "Twenty-six Junkers Ju 87 bombers commanded by Walter Sigel meet unexpected ground fog during a dive-bombing de",
+"title": "Junkers_Ju_87",
+"description": "1935 dive bomber aircraft family by Junkers"
+},
+{
+"want": "crime",
+"text": "Two Libyans suspected of bringing down Pan Am Flight 103 in 1988 are handed over for eventual trial in the Net",
+"title": "Pan_Am_Flight_103",
+"description": "1988 aircraft bombing over Scotland"
 }
 ]
