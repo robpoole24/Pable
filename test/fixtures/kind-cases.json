@@ -1018,5 +1018,11 @@
 "text": "Two Libyans suspected of bringing down Pan Am Flight 103 in 1988 are handed over for eventual trial in the Net",
 "title": "Pan_Am_Flight_103",
 "description": "1988 aircraft bombing over Scotland"
+},
+{
+"want": "disaster",
+"text": "The National Weather Service in the United States switches from the Fujita scale to the new Enhanced Fujita scale to measure the intensity and strength of tornadoes.",
+"title": "Enhanced_Fujita_scale",
+"description": "Tornado intensity rating scale"
 }
 ]
