@@ -121,6 +121,8 @@ test('days built ahead: status and rebuilds need the admin key, a real date and 
   assert.equal((await get('/api/ahead/build?date=2001-01-01', { 'x-admin-key': KEY }, 'POST')).status, 400, 'a past day');
   assert.equal((await get('/api/ahead/build?date=2099-01-01', { 'x-admin-key': KEY }, 'POST')).status, 400, 'too far ahead');
   assert.equal((await get('/api/ahead/status', { 'x-admin-key': KEY })).status, 503, 'no Redis: says so, does not hang');
+  assert.ok([401, 403].includes((await get('/api/ahead/recheck', {}, 'POST')).status));
+  assert.equal((await get('/api/ahead/recheck?date=2027-99-01', { 'x-admin-key': KEY }, 'POST')).status, 400);
   const ev = await get('/api/events/today?date=2027-01-07');
   assert.ok([404, 503].includes(ev.status), 'a day not built is not built on demand');
 });

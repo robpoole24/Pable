@@ -19,6 +19,7 @@ const historicmaps = require('./historicmaps');
 const nyt = require('./nyt');
 const guardian = require('./guardian');
 const { applyOverrides } = require('./overrides');
+const recheck = require('./recheck');
 const { withMainPage, warOf, isPerson } = require('./mainpage');
 const { kindOf, KINDS, HEAVY, diversifyTop } = require('./eventkinds');
 const { moreEvents, calendarEvents } = require('./moreevents');
@@ -889,10 +890,12 @@ async function dayStatus(date) {
   const goodies = await Promise.all(events.map((_, i) => redis.get(`pable:goodies:${CACHE_VERSION}:${date}:${i}`).then(g => g && JSON.parse(g)).catch(() => null)));
   const fill = Object.fromEntries(FILL.map(k => [k, goodies.filter(g => g && filled(g[k])).length]));
   const meta = JSON.parse(await redis.get(`pable:ahead:${date}`).catch(() => null) || 'null') || {};
+  const rc = JSON.parse(await redis.get(`pable:recheck:${date}`).catch(() => null) || 'null');
   const ready = goodies.filter(goodiesReady).length;
   const current = meta.rules === BUILD_RULES;
   return { date, built: true, events: events.length, ready, complete: ready === events.length && events.length > 0 && current, rules: meta.rules || 'older', current,
-    waitingOnYouTube: goodies.filter(g => g?._pending?.youtube || g?._pending?.music).length, builtAt: meta.builtAt || null, overrides: meta.overrides || [], fill };
+    waitingOnYouTube: goodies.filter(g => g?._pending?.youtube || g?._pending?.music).length, builtAt: meta.builtAt || null, overrides: meta.overrides || [], fill,
+    recheck: rc ? { at: rc.at, checked: rc.checked, removed: rc.removed, replaced: rc.replaced, added: rc.added, short: rc.short, events: rc.events } : null };
 }
 
 // Build one day under its own date. force: choose its events again (after an override was added), then its goodies.
@@ -945,6 +948,81 @@ async function buildAhead() {
 }
 setInterval(() => buildAhead().catch(e => sources.note('build ahead', e.message)), 60 * 60 * 1000);
 setTimeout(() => buildAhead().catch(e => sources.note('build ahead', e.message)), 5 * 60 * 1000);
+
+// ─── The night-before backup ──────────────────────────────────────────
+// Each evening (8 PM Pacific) every coming day is checked again, nearest first: a video YouTube has taken down, made
+// private or stopped letting us embed is replaced like for like (recheck.js) — from the event's reserve at the same
+// level, then by matching the event again. What changed is kept with the day for the morning report.
+const RECHECK_HOUR = parseInt(process.env.PABLE_RECHECK_HOUR || '20', 10);   // Pacific
+const YT_TARGET = parseInt(process.env.YT_TARGET || '12', 10);
+let recheckState = { running: false };
+
+async function recheckDay(date) {
+  const raw = await redis.get(`pable:events:${CACHE_VERSION}:${date}`).catch(() => null);
+  if (!raw) return null;
+  const events = JSON.parse(raw);
+  const day = { date, at: new Date().toISOString(), checked: 0, removed: 0, replaced: 0, added: 0, short: 0, events: [] };
+  const [, mm, dd] = date.split('-');
+  for (let i = 0; i < events.length; i++) {
+    const key = `pable:goodies:${CACHE_VERSION}:${date}:${i}`;
+    const g = JSON.parse(await redis.get(key).catch(() => null) || 'null');
+    if (!g?._ready) continue;
+    const ids = recheck.videoIds(g);
+    if (!ids.length) continue;
+    const avail = await sources.ytAvailability(ids);            // throws on quota: the rest waits for tomorrow
+    day.checked += ids.length;
+    let { goodies, report } = recheck.replaceDead(g, avail, { target: YT_TARGET });
+    let added = [];
+    // the reserve ran out and the event is below its target: match it again (searches are cached), narrowest first
+    if (report.removed.length && goodies.youtubeVideos.length < YT_TARGET) {
+      const fresh = await previewDay.run({ mm, dd }, () => sources.youtubeFor(sources.contextFor(events[i]), { fresh: true })).catch(() => null);
+      const cand = [...(fresh?.videos || []), ...(fresh?.reserve || [])].filter(v => !avail.has(v.id) || avail.get(v.id).ok);
+      if (cand.length) {
+        const more = await sources.ytAvailability(cand.map(v => v.id).filter(id => !avail.has(id)));
+        ({ goodies, added } = recheck.topUp(goodies, cand.filter(v => (more.get(v.id) || avail.get(v.id) || { ok: true }).ok), { target: YT_TARGET }));
+      }
+    }
+    if (report.removed.length) {
+      goodies._recheck = { at: day.at, removed: report.removed, replaced: report.replaced, added };
+      const ttl = await redis.ttl(key).catch(() => 3600);
+      await redis.setEx(key, Math.max(ttl, 600), JSON.stringify(goodies));
+      day.removed += report.removed.length; day.replaced += report.replaced.length; day.added += added.length;
+      const stillShort = Math.max(0, report.short - added.length);
+      day.short += stillShort;
+      day.events.push({ i, title: String(events[i].pages?.[0]?.title || '').replace(/_/g, ' '), removed: report.removed.map(r => `${r.title} (${r.why})`),
+        replaced: report.replaced.map(r => `${r.out.title} → ${r.in.title}${r.in.level > r.out.level ? ' (wider)' : ''}`), added: added.map(a => a.title), short: stillShort });
+    }
+  }
+  await redis.setEx(`pable:recheck:${date}`, ttlForDate(date), JSON.stringify(day));
+  return day;
+}
+
+async function recheckAhead({ dates = aheadDates() } = {}) {
+  if (!redisReady() || recheckState.running) return;
+  recheckState = { running: true, started: new Date().toISOString(), done: [] };
+  try {
+    for (const date of dates) {
+      if (aheadState.running && aheadState.date === date) continue;   // being built right now: checked next time
+      recheckState.date = date;
+      const d = await recheckDay(date);
+      if (d) recheckState.done.push({ date, removed: d.removed, replaced: d.replaced, short: d.short });
+    }
+    recheckState = { ...recheckState, running: false, finished: new Date().toISOString(), date: null };
+  } catch (e) {
+    recheckState = { ...recheckState, running: false, error: e instanceof sources.QuotaError ? `YouTube quota: ${e.message}` : e.message };
+  }
+}
+// once a day, at RECHECK_HOUR Pacific
+setInterval(async () => {
+  try {
+    const hour = +new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hour12: false });
+    if (hour !== RECHECK_HOUR || !redisReady()) return;
+    const k = `pable:recheck:ran:${getTodayPacific()}`;
+    if (await redis.get(k).catch(() => null)) return;
+    await redis.setEx(k, 2 * 86400, '1');
+    await recheckAhead();
+  } catch (e) { sources.note('recheck', e.message); }
+}, 10 * 60 * 1000);
 
 // ─── Fill in YouTube for events whose build ran out of quota ──────────
 // Runs every hour; does nothing unless some of today's events are waiting.
@@ -1365,7 +1443,16 @@ app.get('/api/ahead/status', requireAdmin, async (req, res) => {
   if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
   const yt = (await sources.status().catch(() => ({ youtube: {} }))).youtube || {};
   res.json({ today: getTodayPacific(), window: AHEAD_DAYS, unitsPerDay: AHEAD_UNITS, youtube: { usedToday: yt.unitsToday, budget: yt.budget },
-    state: aheadState, days: await Promise.all([getTodayPacific(), ...aheadDates()].map(dayStatus)) });
+    state: aheadState, recheck: recheckState, days: await Promise.all([getTodayPacific(), ...aheadDates()].map(dayStatus)) });
+});
+// POST /api/ahead/recheck[?date=YYYY-MM-DD]   check the coming days' videos now (all of them, or one day)
+app.post('/api/ahead/recheck', requireAdmin, async (req, res) => {
+  const date = String(req.query.date || '');
+  if (date && !AHEAD_DATE.test(date)) return res.status(400).json({ error: 'Give the date as YYYY-MM-DD' });
+  if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
+  if (recheckState.running) return res.status(409).json({ error: 'A recheck is already running', recheck: recheckState });
+  recheckAhead(date ? { dates: [date] } : {}).catch(e => sources.note('recheck', e.message));
+  res.json({ started: true, dates: date ? [date] : aheadDates(), status: '/api/ahead/status' });
 });
 app.post('/api/ahead/build', requireAdmin, async (req, res) => {
   const date = String(req.query.date || '');

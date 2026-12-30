@@ -523,3 +523,33 @@ test('videos: fill from the event down; the war and people alone only to reach t
   assert.equal(b.videos.length, 14, 'every video about the event itself is shown');
   assert.ok(!b.videos.some(x => x.id === 'w'), 'no war-level video once the event has enough of its own');
 });
+
+// ─── The night-before backup ───────────────────────────────────────────────
+test('recheck: a video taken down is replaced like for like from the reserve; wider only to keep the target', () => {
+  const { replaceDead, topUp, videoIds } = require('../recheck');
+  const v = (id, level, rank = 10) => ({ id, title: id, level, rank });
+  const g = { _ready: true,
+    youtubeVideos: [v('e1', 1), v('e2', 1), v('p1', 2), ...Array.from({ length: 9 }, (_, i) => v('x' + i, 1))],
+    youtubeReserve: [v('w1', 3), v('e9', 1), v('p9', 2)],
+    funVideos: [v('f1', 1), v('fdead', 1)], periodVideos: [], music: { videos: [v('mdead', 4)] } };
+  const avail = new Map(videoIds(g).map(id => [id, { ok: true }]));
+  avail.set('e2', { ok: false, why: 'taken down or private' }); avail.set('fdead', { ok: false, why: 'private' }); avail.set('mdead', { ok: false, why: 'private' });
+  const { goodies, report } = replaceDead(g, avail, { target: 12 });
+  assert.equal(goodies.youtubeVideos[1].id, 'e9', 'the event itself, by another about the event itself, in the same place');
+  assert.equal(goodies.youtubeVideos.length, 12);
+  assert.deepEqual(goodies.funVideos.map(x => x.id), ['f1']);
+  assert.deepEqual(goodies.music.videos, []);
+  assert.equal(report.removed[0].why, 'taken down or private');
+  // a level-2 video gone, with only a war-level one left: used only because the event would drop below its target
+  const g2 = { youtubeVideos: Array.from({ length: 12 }, (_, i) => v('a' + i, 2)), youtubeReserve: [v('w', 3)] };
+  const a2 = new Map([['a0', { ok: false }]]);
+  assert.equal(replaceDead(g2, a2, { target: 12 }).goodies.youtubeVideos[0].id, 'w');
+  assert.equal(replaceDead(g2, a2, { target: 5 }).goodies.youtubeVideos.length, 11, 'above the target, nothing wider comes in');
+  // nothing in reserve: counted short, then topped up from a fresh match, narrowest first
+  const g3 = { youtubeVideos: [v('b0', 1), v('b1', 1)], youtubeReserve: [] };
+  const r3 = replaceDead(g3, new Map([['b1', { ok: false }]]), { target: 12 });
+  assert.equal(r3.report.short, 1);
+  const t = topUp(r3.goodies, [v('war', 3), v('ev', 1), v('b0', 1)], { target: 3 });
+  assert.deepEqual(t.goodies.youtubeVideos.map(x => x.id), ['b0', 'ev', 'war']);
+  assert.deepEqual(t.added.map(x => x.id), ['ev', 'war']);
+});

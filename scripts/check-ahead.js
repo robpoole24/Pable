@@ -36,6 +36,21 @@ const SHORT = { youtubeVideos: 'videos', newsreels: 'reels', newspapers: 'papers
     console.log(` ${d.date}  ${String(d.events || '·').padStart(6)} ${String(d.built ? d.ready : '·').padStart(5)}  ${d.built ? fill : ''.padStart(96) + '  not built yet'}  ${d.builtAt ? d.builtAt.slice(0, 16).replace('T', ' ') : ''}${d.date === st.today ? '  (live)' : ''}${d.waitingOnYouTube ? `  ${d.waitingOnYouTube} waiting on YouTube` : ''}${d.built && d.current === false && d.date !== st.today ? '  built with older rules: will be built again' : ''}${d.overrides?.length ? `  overrides: ${d.overrides.join('; ')}` : ''}`);
   }
   console.log('\nNumbers are how many of the day\'s events have something in that section.');
+  // the night-before backup: videos taken down since a day was built, and what replaced them
+  if (st.recheck?.error) console.log(`\nLast video recheck stopped: ${st.recheck.error}`);
+  const rechecked = days.filter(d => d.recheck);
+  if (rechecked.length) {
+    console.log(`\nVideo recheck (last run ${rechecked[0].recheck.at.slice(0, 16).replace('T', ' ')} UTC):`);
+    for (const d of rechecked) {
+      const r = d.recheck;
+      console.log(`  ${d.date}: ${r.checked} videos checked, ${r.removed} gone, ${r.replaced} replaced from reserve, ${r.added} found again${r.short ? `, ${r.short} NOT REPLACED` : ''}`);
+      for (const e of r.events || []) {
+        for (const x of e.replaced) console.log(`      ${e.title}: ${x}`);
+        for (const x of e.added) console.log(`      ${e.title}: added ${x}`);
+        if (e.short) console.log(`      ${e.title}: ${e.short} gone with nothing at the same level to replace them`);
+      }
+    }
+  }
   if (SUMMARY_ONLY) return;
   for (const d of ahead.filter(x => x.built)) {
     console.log(`\n════════ ${d.date} ════════`);

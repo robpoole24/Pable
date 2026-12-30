@@ -686,6 +686,26 @@ async function catalogMatches(ctx) {
   return { direct: mixed(sorted(direct), 50, 25), period: varied(top(period, 80), 40), fun: mixed(sorted(fun), 40) };
 }
 
+// Is each video still there and playable on Pable? 1 unit for up to 50. → Map id → { ok, why }. A failed call throws:
+// a video is never marked gone because YouTube didn't answer.
+async function ytAvailability(ids) {
+  const out = new Map(), list = uniq((ids || []).filter(Boolean));
+  for (let i = 0; i < list.length; i += 50) {
+    const batch = list.slice(i, i + 50);
+    const d = await yt('videos', { part: 'status', id: batch.join(','), maxResults: 50 }, 1);
+    const got = new Map((d.items || []).map(it => [it.id, it]));
+    for (const id of batch) {
+      const it = got.get(id);
+      if (!it) out.set(id, { ok: false, why: 'taken down or private' });
+      else if (!['public', 'unlisted'].includes(it.status?.privacyStatus)) out.set(id, { ok: false, why: it.status?.privacyStatus || 'not public' });
+      else if (it.status?.embeddable === false) out.set(id, { ok: false, why: 'no longer allowed on other sites' });
+      else if (it.status?.uploadStatus && !['processed', 'uploaded'].includes(it.status.uploadStatus)) out.set(id, { ok: false, why: it.status.uploadStatus });
+      else out.set(id, { ok: true });
+    }
+  }
+  return out;
+}
+
 // Subscribers + views, so search results from unknown channels can be judged. 2 units per search.
 const minSubs  = () => parseInt(process.env.YT_MIN_SUBS  || '25000', 10);
 const minViews = () => parseInt(process.env.YT_MIN_VIEWS || '3000', 10);
@@ -1383,6 +1403,6 @@ async function status() {
     recentProblems: problems.slice(0, 30) };
 }
 
-module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
+module.exports = { init, enrich, contextFor, aliasesOf, eraConflict, youtubeFor, ytAvailability, coinsFor, artFor, refreshCatalogs, status, note, QuotaError,
   _lib: { getJSON, topic, sparql, ytSearch, norm, pool, uniq, rget, rset },
   _test: { cleanDesc, chaptersOf, descClues, levelOf, fillByLevel, searchName, ansAncientDept, NOT_HISTORY_VIDEO, NOT_MONEY_THING, catalogMatches, commonsYearCoins, ansCoins, channelList, eraConflict, broadParts, artCategory, norm, nameScore, descScore, metPlaceOK, placeWords, periodScore, periodContext, altNamesFor } };
