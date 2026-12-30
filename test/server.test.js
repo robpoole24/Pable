@@ -114,6 +114,17 @@ test('asset links answer with a list (empty until the Play signing key is set)',
   assert.ok(Array.isArray(JSON.parse(r.body)));
 });
 
+test('days built ahead: status and rebuilds need the admin key, a real date and one in the coming 30 days', async () => {
+  assert.ok([401, 403].includes((await get('/api/ahead/status')).status));
+  assert.ok([401, 403].includes((await get('/api/ahead/build?date=2030-01-07', {}, 'POST')).status));
+  assert.equal((await get('/api/ahead/build?date=2027-13-45', { 'x-admin-key': KEY }, 'POST')).status, 400);
+  assert.equal((await get('/api/ahead/build?date=2001-01-01', { 'x-admin-key': KEY }, 'POST')).status, 400, 'a past day');
+  assert.equal((await get('/api/ahead/build?date=2099-01-01', { 'x-admin-key': KEY }, 'POST')).status, 400, 'too far ahead');
+  assert.equal((await get('/api/ahead/status', { 'x-admin-key': KEY })).status, 503, 'no Redis: says so, does not hang');
+  const ev = await get('/api/events/today?date=2027-01-07');
+  assert.ok([404, 503].includes(ev.status), 'a day not built is not built on demand');
+});
+
 test('preview days: building one needs the admin key and a real MM-DD day', async () => {
   const locked = await get('/api/preview/build?day=07-20', {}, 'POST');
   assert.ok([401, 403].includes(locked.status));

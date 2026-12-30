@@ -1,0 +1,4 @@
+{
+  "_about": "Fixes for a day, applied on every build of it (see overrides.js). Days are MM-DD. Each fix names the event's year, and \"match\" words when that year has more than one event. \"main\": the article to lead with. \"kind\": one of crime, disaster, war, sports, culture, science, openings, exploration, religion, politics, other. \"drop\": true leaves the event out. After editing, push, then rebuild that day: POST /api/ahead/build?date=YYYY-MM-DD.",
+  "days": {}
+}

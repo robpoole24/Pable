@@ -1,4 +1,5 @@
-﻿# Pable overnight tests: unit tests, a check of the live site, and the event choice for 40 days not looked at yet.
+﻿# Pable overnight tests: unit tests, a check of the live site, the days built ahead for going live, and the event
+# choice for 40 days not looked at yet.
 #
 # One-time setup (asks for the admin key once, keeps it encrypted for your Windows account only, and schedules the run):
 #   powershell -ExecutionPolicy Bypass -File scripts\overnight.ps1 -Setup               tonight at 3:30 AM, once
@@ -59,6 +60,7 @@ function Step($name, $file, [scriptblock]$cmd) {
 $steps = @()
 $steps += Step 'Unit tests (npm test)' 'npm-test.txt' { npm.cmd test }
 $steps += Step 'Live site check (today)' 'test-live.txt' { node scripts\check-live.js }
+$steps += Step 'Days built ahead' 'ahead.txt' { node scripts\check-ahead.js }
 # the last run's flags must never be passed off as tonight's: start from none
 Remove-Item 'preview-events-flags.txt' -ErrorAction SilentlyContinue
 $steps += Step "Event choice, $Days new days" 'preview-events.txt' { node scripts\preview-days.js --events --fresh --random $Days }
@@ -78,12 +80,17 @@ $flagLine = ($prev | Select-String '^\s+\u2691').Count
 $failedDays = ($prev | Select-String '^\s+(\d\d-\d\d): failed') | ForEach-Object { $_.Matches.Groups[1].Value } | Sort-Object -Unique
 $dayCount = ($prev | Select-String '^Preview \d\d-\d\d').Count
 $asked = $Days
-$stopped = $steps[2].Code -ne 0 -and $dayCount -lt $asked
+$stopped = $steps[3].Code -ne 0 -and $dayCount -lt $asked
+$ahead = Get-Content (Join-Path $out 'ahead.txt') -ErrorAction SilentlyContinue
+$aheadLine = ($ahead | Select-String '^Days built ahead: (\d+) of the next (\d+)').Matches
+$aheadReady = if ($aheadLine) { "$($aheadLine[0].Groups[1].Value) of the next $($aheadLine[0].Groups[2].Value) days ready" } else { 'could not be read - see ahead.txt' }
+$aheadProblems = 0; foreach ($m in ($ahead | Select-String '^(\d+) things to look at').Matches) { $aheadProblems += [int]$m.Groups[1].Value }
 $lines = @(
   "Pable overnight tests - $($started.ToString('ddd MMM d, h:mm tt')) to $((Get-Date).ToString('h:mm tt'))",
   '',
   "Unit tests:   $pass passed, $fail failed",
   "Live check:   $(if ($steps[1].Code -eq 0) { 'ok' } else { 'problems - see test-live.txt' })",
+  "Days ahead:   $aheadReady, $aheadProblems things to look at (ahead.txt)",
   "Event choice: $dayCount days checked, $(if ($flagLine) { $flagLine } else { 0 }) things flagged$(if ($failedDays) { ", failed: $($failedDays -join ', ')" })$(if ($stopped) { " - STOPPED after $dayCount of $asked days, see the end of preview-events.txt" })",
   '',
   'Files:'

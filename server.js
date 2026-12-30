@@ -17,7 +17,9 @@ const words = require('./words');
 const newsreels = require('./newsreels');
 const historicmaps = require('./historicmaps');
 const nyt = require('./nyt');
-const { withMainPage, warOf } = require('./mainpage');
+const guardian = require('./guardian');
+const { applyOverrides } = require('./overrides');
+const { withMainPage, warOf, isPerson } = require('./mainpage');
 const { kindOf, KINDS, HEAVY, diversifyTop } = require('./eventkinds');
 const { moreEvents, calendarEvents } = require('./moreevents');
 // permanent key/value store for the people catalog (no expiry)
@@ -38,6 +40,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 // A preview build (any day, for testing) runs inside this: everything that asks "what's today?" gets the preview's day
 const previewDay = new AsyncLocalStorage();
 const PREVIEW_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const AHEAD_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -540,28 +543,16 @@ async function fetchGoodiesForEvent(ev, opts = {}) {
   try {
     const { mm, dd } = getMonthDayPacific();
     const names = [pageTitle, ...(ctx.specificNames || [])];
-    goodies.nyt = await nyt.nytFor({ year, month: +mm, day: +dd, names, text: ev.text || '' }, { cache: redis, max: 8 });
+    const person = isPerson(ev.pages?.[0] || {});
+    goodies.nyt = await nyt.nytFor({ year, month: +mm, day: +dd, names, text: ev.text || '', person }, { cache: redis, max: 8 });
   } catch (e) { sources.note('nyt', e.message); }
 
-  // ── Guardian ───────────────────────────────────────────────────────
-  if (year >= 1999) {
-    try {
-      const gKey = process.env.GUARDIAN_API_KEY;
-      if (gKey) {
-        // the paper's coverage at the time — from the day before to ten days after — not this week's news about the same name
-        const { mm, dd } = getMonthDayPacific();
-        const day = new Date(Date.UTC(year, (+mm || 1) - 1, +dd || 1));
-        const iso = d => d.toISOString().slice(0, 10);
-        const from = iso(new Date(day - 86400000)), to = iso(new Date(+day + 10 * 86400000));
-        const gq = `"${pageTitle.replace(/\s*\([^)]*\)$/, '').replace(/"/g, '')}"`;
-        const data = await apiFetch(`https://content.guardianapis.com/search?q=${encodeURIComponent(gq)}&from-date=${from}&to-date=${to}&order-by=relevance&show-fields=thumbnail,trailText,headline&page-size=8&api-key=${gKey}`).catch(()=>({response:{results:[]}}));
-        goodies.guardian = (data.response?.results||[]).slice(0,5).map(r=>({
-          url:r.webUrl, headline:r.fields?.headline||r.webTitle,
-          date:r.webPublicationDate?.substring(0,10),
-          thumbnail:r.fields?.thumbnail||null, trail:r.fields?.trailText?.replace(/<[^>]+>/g,'')||null }));
-      }
-    } catch {}
-  }
+  // ── Guardian (1999 on: the free API's archive is thin before that; see guardian.js) ──
+  try {
+    const { mm, dd } = getMonthDayPacific();
+    const names = [pageTitle, ...(ctx.specificNames || [])];
+    goodies.guardian = await guardian.guardianFor({ year, month: +mm, day: +dd, names, text: ev.text || '', person: isPerson(ev.pages?.[0] || {}) }, { cache: redis, max: 5, get: u => apiFetch(u) });
+  } catch (e) { sources.note('guardian', e.message); }
 
   blocked.scrub(goodies);                 // never on Pable: Mein Kampf, Nazi speeches and propaganda (see blocked.js)
   goodies._ready = true;
@@ -671,7 +662,9 @@ async function buildDailyEvents() {
   let extra = [];
   try { extra = await moreEvents(+mm, +dd, data.events || []); } catch (e) { console.warn('More events failed:', e.message); }
   console.log(`More events: ${extra.length} (${extra.map(e => `${e.year} ${e.pages?.[0]?.title} [${e.kind}]`).join(' | ')})`);
-  const candidates = [...(data.events || []), ...extra].map(withMainPage);
+  // Rob's fixes for this day (data/overrides.json): pinned main articles and kinds, events left out
+  const { events: candidates, notes: overrideNotes } = applyOverrides([...(data.events || []), ...extra].map(withMainPage), mm, dd);
+  if (overrideNotes.length) console.log(`Overrides for ${mm}-${dd}: ${overrideNotes.join(' | ')}`);
   let impact = new Map();
   try { impact = await impactScores(candidates); }
   catch (e) { console.warn('Impact scoring failed, using fallback order:', e.message); }
@@ -850,13 +843,98 @@ function schedulePacificMidnight() {
   const ms = Math.max(midnight - new Date(), 60000); // at least 1 min gap
   console.log(`Next Pacific midnight refresh in ${Math.round(ms/3600000 * 10)/10}h`);
   setTimeout(async () => {
-    console.log('Pacific midnight — rebuilding daily events');
+    console.log('Pacific midnight — publishing today (built ahead when it was), then building ahead');
     await ensureDailyCache();
     schedulePacificMidnight();
+    buildAhead().catch(e => sources.note('build ahead', e.message));
   }, ms);
 }
 // Delay scheduler start by 10s to avoid racing with startup build
 setTimeout(schedulePacificMidnight, 10000);
+
+// ─── Build days ahead ─────────────────────────────────────────────────
+// Each coming day is built (events and goodies) under its own date, exactly where the midnight build looks. At midnight
+// that build is found complete and goes live as it is — the build that was checked days before, not a fresh one.
+// A day is rebuilt only when something is missing, or on request (POST /api/ahead/build). A full day can use up to
+// PABLE_AHEAD_UNITS YouTube units (default 3,500 of the daily budget), so this builds as many days as the day's quota
+// leaves room for and goes on the next day: a week ahead within a few days, then one day a night.
+const AHEAD_DAYS  = Math.max(0, Math.min(30, parseInt(process.env.PABLE_AHEAD_DAYS || '7', 10)));
+const AHEAD_UNITS = +process.env.PABLE_AHEAD_UNITS || 3500;
+let aheadState = { running: false };
+
+function pacificDatePlus(n) { const [y, m, d] = getTodayPacific().split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
+function daysFromToday(date) {
+  const [y, m, d] = getTodayPacific().split('-').map(Number), [Y, M, D] = date.split('-').map(Number);
+  return Math.round((Date.UTC(Y, M - 1, D) - Date.UTC(y, m - 1, d)) / 86400000);
+}
+const aheadDates = () => Array.from({ length: AHEAD_DAYS }, (_, i) => pacificDatePlus(i + 1));
+// kept until that day is over, and an hour more
+const ttlForDate = date => Math.max(3600, Math.floor((getPacificMidnight() - new Date()) / 1000) + daysFromToday(date) * 86400 + 3600);
+// goodies that are really there: built, and with something in them
+const goodiesReady = g => !!g && g._ready === true && (g.images?.length > 0 || g.youtubeVideos?.length > 0 || g.books?.length > 0 || g.music != null);
+
+// What a day holds: { date, built, events, ready, complete, builtAt, fill: { section: events with something } }
+const FILL = ['youtubeVideos', 'newsreels', 'newspapers', 'nyt', 'guardian', 'images', 'art', 'coins', 'books', 'contemporaries', 'historicMaps', 'primarySources'];
+const filled = v => Array.isArray(v) ? v.length > 0 : !!(v && typeof v === 'object' && Object.values(v).some(x => Array.isArray(x) && x.length));
+async function dayStatus(date) {
+  const raw = await redis.get(`pable:events:${CACHE_VERSION}:${date}`).catch(() => null);
+  if (!raw) return { date, built: false, events: 0, ready: 0, complete: false };
+  const events = JSON.parse(raw);
+  const goodies = await Promise.all(events.map((_, i) => redis.get(`pable:goodies:${CACHE_VERSION}:${date}:${i}`).then(g => g && JSON.parse(g)).catch(() => null)));
+  const fill = Object.fromEntries(FILL.map(k => [k, goodies.filter(g => g && filled(g[k])).length]));
+  const meta = JSON.parse(await redis.get(`pable:ahead:${date}`).catch(() => null) || 'null') || {};
+  const ready = goodies.filter(goodiesReady).length;
+  return { date, built: true, events: events.length, ready, complete: ready === events.length && events.length > 0,
+    waitingOnYouTube: goodies.filter(g => g?._pending?.youtube || g?._pending?.music).length, builtAt: meta.builtAt || null, overrides: meta.overrides || [], fill };
+}
+
+// Build one day under its own date. force: choose its events again (after an override was added), then its goodies.
+async function buildDay(date, { force = false, onEach = null } = {}) {
+  const [, mm, dd] = date.split('-');
+  const eventKey = `pable:events:${CACHE_VERSION}:${date}`, ttl = ttlForDate(date);
+  return previewDay.run({ mm, dd }, async () => {
+    let events = force ? null : JSON.parse(await redis.get(eventKey).catch(() => null) || 'null');
+    if (!events) {
+      events = (await buildDailyEvents()).map((ev, i) => ({ ...ev, _goodieIndex: i }));
+      await redis.setEx(eventKey, ttl, JSON.stringify(events));
+      // a new list no longer lines up with goodies built for the old one
+      for (let i = 0; i < 30; i++) await redis.del(`pable:goodies:${CACHE_VERSION}:${date}:${i}`).catch(() => {});
+    }
+    await sources.refreshCatalogs().catch(e => sources.note('catalogues', e.message));
+    await buildAndCacheAllGoodies(events, date, { ttl, onEach });
+    const overrides = events.filter(e => e.override).map(e => `${e.year} ${String(e.pages?.[0]?.title || '').replace(/_/g, ' ')}`);
+    await redis.setEx(`pable:ahead:${date}`, ttl, JSON.stringify({ builtAt: new Date().toISOString(), events: events.length, overrides }));
+    return events.length;
+  });
+}
+
+// Build the coming days that are not complete, nearest first, while the day's YouTube quota leaves room
+async function buildAhead() {
+  if (!redisReady() || !AHEAD_DAYS || buildInProgress) return;
+  if (!(await redis.get(`pable:events:${CACHE_VERSION}:${getTodayPacific()}`).catch(() => null))) return;   // today comes first
+  for (const date of aheadDates()) {
+    if ((await dayStatus(date)).complete) continue;
+    const yt = (await sources.status().catch(() => ({ youtube: {} }))).youtube || {};
+    if (yt.budget && (yt.unitsToday || 0) + AHEAD_UNITS > yt.budget) {
+      aheadState = { ...aheadState, running: false, waiting: `${date} waits for tomorrow's YouTube quota (${yt.unitsToday} of ${yt.budget} used today)` };
+      return;
+    }
+    if (buildInProgress) return;
+    buildInProgress = true;
+    aheadState = { running: true, date, phase: 'building', done: 0, started: new Date().toISOString() };
+    try {
+      const n = await buildDay(date, { onEach: (k, ev) => Object.assign(aheadState, { done: k, last: ev.pages?.[0]?.title || '' }) });
+      aheadState = { running: false, last: date, events: n, finished: new Date().toISOString() };
+      console.log(`✓ Built ahead: ${date}`);
+    } catch (e) {
+      aheadState = { running: false, last: date, error: e.message };
+      sources.note('build ahead', `${date}: ${e.message}`);
+      return;
+    } finally { buildInProgress = false; }
+  }
+}
+setInterval(() => buildAhead().catch(e => sources.note('build ahead', e.message)), 60 * 60 * 1000);
+setTimeout(() => buildAhead().catch(e => sources.note('build ahead', e.message)), 5 * 60 * 1000);
 
 // ─── Fill in YouTube for events whose build ran out of quota ──────────
 // Runs every hour; does nothing unless some of today's events are waiting.
@@ -864,7 +942,7 @@ async function retryPendingYouTube() {
   if (!redis || buildInProgress) return;
   // today first, then any preview days built this week (a preview that ran out of quota fills in the same way)
   const previews = await redis.sMembers('pable:previewdays').catch(() => []);
-  for (const day of [getTodayPacific(), ...previews.map(d => `preview:${d}`)]) {
+  for (const day of [getTodayPacific(), ...aheadDates(), ...previews.map(d => `preview:${d}`)]) {
     const more = await retryPendingFor(day);
     if (more === 'quota') break;
   }
@@ -923,6 +1001,11 @@ app.get('/api/events/today', async (req, res) => {
     const today    = getTodayPacific();
     const cacheKey = `pable:events:${CACHE_VERSION}:${today}`;
     if (!redisReady()) return res.status(503).json({ error: 'Pable is starting up — try again in a minute.' });
+    // a day built ahead (see buildAhead): shown when the page asks for it with ?date=YYYY-MM-DD, never built here
+    if (AHEAD_DATE.test(String(req.query.date || ''))) {
+      const raw = await redis.get(`pable:events:${CACHE_VERSION}:${req.query.date}`);
+      return raw ? res.json(JSON.parse(raw)) : res.status(404).json({ error: `${req.query.date} has not been built yet`, date: req.query.date });
+    }
     // a preview day (built for testing with POST /api/preview/build): shown only when the page asks for it, never rebuilt here
     if (PREVIEW_DAY.test(String(req.query.day || ''))) {
       const raw = await redis.get(`pable:events:${CACHE_VERSION}:preview:${req.query.day}`);
@@ -948,7 +1031,7 @@ app.get('/api/events/today', async (req, res) => {
 app.get('/api/goodies/:index', async (req, res) => {
   const today     = getTodayPacific();
   const idx       = parseInt(req.params.index);
-  const day       = PREVIEW_DAY.test(String(req.query.day || '')) ? `preview:${req.query.day}` : today;
+  const day       = AHEAD_DATE.test(String(req.query.date || '')) ? req.query.date : PREVIEW_DAY.test(String(req.query.day || '')) ? `preview:${req.query.day}` : today;
   const goodieKey = `pable:goodies:${CACHE_VERSION}:${day}:${idx}`;
   try {
     if (!redisReady()) return res.json({ _ready: false });
@@ -1262,6 +1345,32 @@ app.get('/api/youtube/log', requireAdmin, async (req, res) => {
     res.json({ day, events: entries.length, searches: searched, skipped: entries.filter(e => /^skipped/.test(e.searches)).length,
       library: await vf.stats(), youtube: (await sources.status()).youtube.unitsToday, entries });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── Days built ahead ─────────────────────────────────────────────────
+// GET  /api/ahead/status                       the coming days: built or not, how full each section is
+// POST /api/ahead/build?date=YYYY-MM-DD        build that day again now (choosing its events again, so new overrides
+//                                              apply); see it at /?date=YYYY-MM-DD
+app.get('/api/ahead/status', requireAdmin, async (req, res) => {
+  if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
+  const yt = (await sources.status().catch(() => ({ youtube: {} }))).youtube || {};
+  res.json({ today: getTodayPacific(), window: AHEAD_DAYS, unitsPerDay: AHEAD_UNITS, youtube: { usedToday: yt.unitsToday, budget: yt.budget },
+    state: aheadState, days: await Promise.all([getTodayPacific(), ...aheadDates()].map(dayStatus)) });
+});
+app.post('/api/ahead/build', requireAdmin, async (req, res) => {
+  const date = String(req.query.date || '');
+  if (!AHEAD_DATE.test(date)) return res.status(400).json({ error: 'Give the date as YYYY-MM-DD, e.g. ?date=2027-01-07' });
+  const n = daysFromToday(date);
+  if (n < 1 || n > 30) return res.status(400).json({ error: 'Only the coming 30 days can be built ahead (today is live)' });
+  if (!redisReady()) return res.status(503).json({ error: 'Redis not connected' });
+  if (buildInProgress) return res.status(409).json({ error: 'A build is already running', ahead: aheadState, preview: previewState });
+  buildInProgress = true;
+  aheadState = { running: true, date, phase: 'building', done: 0, started: new Date().toISOString(), requested: true };
+  buildDay(date, { force: true, onEach: (k, ev) => Object.assign(aheadState, { done: k, last: ev.pages?.[0]?.title || '' }) })
+    .then(n => { aheadState = { running: false, last: date, events: n, finished: new Date().toISOString() }; })
+    .catch(e => { aheadState = { running: false, last: date, error: e.message }; })
+    .finally(() => { buildInProgress = false; });
+  res.json({ started: true, date, see: `/?date=${date}`, status: '/api/ahead/status' });
 });
 
 // ─── Preview any day (for testing — nothing live changes) ─────────────

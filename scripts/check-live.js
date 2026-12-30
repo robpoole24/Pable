@@ -5,8 +5,10 @@ const fetch = require('node-fetch');
 // --day 07-20 checks a preview day (built with npm run preview) instead of today
 const args = process.argv.slice(2);
 const DAY = (args[args.indexOf('--day') + 1] || '').match(/^\d{2}-\d{2}$/) && args.includes('--day') ? args[args.indexOf('--day') + 1] : '';
+// --date 2027-01-07 checks a day already built ahead for going live (see /api/ahead/status)
+const DATE = args.includes('--date') && /^\d{4}-\d{2}-\d{2}$/.test(args[args.indexOf('--date') + 1] || '') ? args[args.indexOf('--date') + 1] : '';
 const BASE = (args.find(a => /^https?:/.test(a)) || process.env.PABLE_URL || 'https://pableapp.com').replace(/\/$/, '');
-const DQ = DAY ? `?day=${DAY}` : '';
+const DQ = DATE ? `?date=${DATE}` : DAY ? `?day=${DAY}` : '';
 
 const SECTIONS = [
   ['youtubeVideos', 'videos'], ['newsreels', 'reels'], ['newspapers', 'papers'], ['nyt', 'nyt'], ['guardian', 'guardian'],
@@ -25,6 +27,7 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
 
   const evs = await get('/api/events/today' + DQ);
   if (DAY) console.log(`Preview day ${DAY}`);
+  if (DATE) console.log(`Built ahead for ${DATE}`);
   if (!Array.isArray(evs.body)) { console.log('Events:', evs.status, evs.body); process.exit(1); }
   const events = evs.body.slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   console.log(`\n${events.length} events today (${Date.now() - t0} ms)\n`);
@@ -52,6 +55,8 @@ const count = v => Array.isArray(v) ? v.length : (v && typeof v === 'object' ? O
     // the years each source covers well (the Library of Congress from the 1830s, the Archive to 1977; newsreels thin out after 1969)
     if (y >= 1836 && y <= 1977 && !count(g.newspapers)) problems.push(`#${i + 1} ${title} (${y}): no newspapers`);
     if (y >= 1910 && y <= 1969 && !count(g.newsreels)) problems.push(`#${i + 1} ${title} (${y}): no newsreels`);
+    // the Times' archive runs from 1851, the Guardian's free archive from 1999: between them every event since 1900
+    if (y >= 1900 && !count(g.nyt) && !(y >= 1999 && count(g.guardian))) problems.push(`#${i + 1} ${title} (${y}): no NYT${y >= 1999 ? ' or Guardian' : ''} articles`);
     const filled = counts.filter(Boolean).length;
     if (filled < 4) problems.push(`#${i + 1} ${title}: only ${filled} sections have anything`);
   }

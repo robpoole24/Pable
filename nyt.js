@@ -52,18 +52,40 @@ function keyWords(text, names = []) {
   for (const n of names) for (const w of clean(n).toLowerCase().split(/[^a-z\u00C0-\u017F]+/)) if (w.length >= 5 && !COMMON.has(w) && !out.includes(w)) out.push(w);
   return out;
 }
+// Words in a Wikipedia title that a newspaper of the day would not have used as the name of the story
+const GENERIC = new Set(('bombing bombings earthquake earthquakes flight disaster massacre attack attacks shooting shootings expedition ' +
+  'treaty incident crash fire riots riot election elections uprising revolution affair case trial murder murders killing killings ' +
+  'assassination tsunami hurricane typhoon cyclone storm flood floods explosion sinking wreck rebellion campaign offensive operation ' +
+  'agreement accords protests strike scandal crisis invasion landing landings mission eruption famine stampede collapse film').split(' '));
+
+/* What to search for, best first (at most three):
+   1. the title, without Wikipedia's brackets ("Battle of the Bulge")
+   2. the name the papers printed: a person's surname ("Rasputin" for "Grigori Rasputin"), or the title's own distinctive
+      word ("Volgograd" for "December 2013 Volgograd bombings", "Petrinja" for "2020 Petrinja earthquake")
+   3. the sentence's most specific name that is not in the title ("Bastogne") */
+function queriesFor(names = [], text = '', { person = false } = {}) {
+  const title = clean(names[0] || '');
+  const words = keyWords(text, names);
+  const titleWords = title.split(/[^A-Za-z\u00C0-\u017F'-]+/).filter(Boolean);
+  const plain = titleWords.filter(w => /^[A-Z\u00C0-\u017F]/.test(w) && w.length >= 4 && !COMMON.has(w.toLowerCase()) && !GENERIC.has(w.toLowerCase()) && !/^\d+$/.test(w));
+  const own = person ? plain[plain.length - 1] : plain.sort((a, b) => b.length - a.length)[0];
+  const lt = title.toLowerCase();
+  const fromText = words.map(w => w.replace(/^[^a-z\u00C0-\u017F]+|[^a-z\u00C0-\u017F]+$/g, '')).find(w => w.length >= 5 && !lt.includes(w) && !GENERIC.has(w));
+  const qs = [title, own && titleWords.length > 1 ? own : '', fromText ? fromText.replace(/^./, c => c.toUpperCase()) : ''];
+  return [...new Set(qs.filter(q => q && q.length >= 3))].slice(0, 3);
+}
+
 // Does a Times article mention the event's own words?
 const mentions = (doc, words) => { const t = `${doc.headline?.main || ''} ${doc.abstract || ''} ${doc.snippet || ''} ${doc.lead_paragraph || ''}`.toLowerCase(); return words.some(w => t.includes(w)); };
 
 /* { year, month, day, names:[…], text } → [{ headline, url, date, summary, thumbnail }]
    Searches the article title first, then the sentence's most specific name ("Bastogne" — the papers of December 1944
    did not yet say "Battle of the Bulge"), and keeps only articles that mention the event's own words. */
-async function nytFor({ year, month, day, names = [], text = '' }, { cache = null, max = 8 } = {}) {
+async function nytFor({ year, month, day, names = [], text = '', person = false }, { cache = null, max = 8 } = {}) {
   const key = (process.env.NYT_API_KEY || '').trim();
   if (!key || !(year >= 1851)) return [];
   const words = keyWords(text, names);
-  const title = clean(names[0] || '').toLowerCase();
-  const queries = [...new Set([clean(names[0] || ''), words.find(w => w.length >= 5 && !title.includes(w)) || ''].filter(Boolean))];
+  const queries = queriesFor(names, text, { person });
   if (!queries.length) return [];
   const when = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
   // news then took days to travel: older events get a longer window after the day
@@ -71,7 +93,7 @@ async function nytFor({ year, month, day, names = [], text = '' }, { cache = nul
   const begin = ymd(new Date(+when - 86400000)), end = ymd(new Date(+when + after * 86400000));
   const out = [];
   for (const q of queries) {
-    if (out.length >= max) break;
+    if (out.length >= Math.min(max, 3)) break;          // three good articles are enough: save the key's 500 a day
     const ck = `pable:nyt:v2:${q.toLowerCase()}|${begin}|${end}`;
     let docs = null;
     if (cache) { try { const hit = await cache.get(ck); if (hit) docs = JSON.parse(hit); } catch (_) {} }
@@ -97,4 +119,4 @@ async function nytFor({ year, month, day, names = [], text = '' }, { cache = nul
   return out;
 }
 
-module.exports = { nytFor, _test: { imageOf, keyWords, mentions } };
+module.exports = { nytFor, queriesFor, keyWords, mentions, _test: { imageOf, keyWords, mentions, queriesFor } };

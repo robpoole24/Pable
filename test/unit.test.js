@@ -444,3 +444,48 @@ test('impact: a famous person counts less, and their fame is capped', () => {
   assert.equal(kindFactor({ title: 'Yemeni_revolution', description: 'Yemeni upheaval occurring simultaneously with the Arab Spring (2011)' }, 'Arab Spring: Saleh signs a deal', 2011), 1);
   assert.equal(kindFactor({ title: 'Wright_Flyer', description: 'First powered aircraft built by the Wright brothers' }, ''), 0.85);
 });
+
+// ─── Building days ahead ───────────────────────────────────────────────────
+test('overrides: Rob\'s fixes for a day pin the main article, set the kind, leave an event out, and say what they did', () => {
+  const { applyOverrides } = require('../overrides');
+  const { kindOf } = require('../eventkinds');
+  const evs = [
+    { year: 2007, text: 'The National Weather Service switches to the Enhanced Fujita scale.', pages: [{ title: 'National_Weather_Service' }, { title: 'Enhanced_Fujita_scale' }] },
+    { year: 1985, text: 'Daniel Ortega becomes president of Nicaragua.', pages: [{ title: 'Nicaragua' }] },
+    { year: 1985, text: 'Something else happens.', pages: [{ title: 'Something' }] },
+    { year: 1901, text: 'An event to leave out.', pages: [{ title: 'Leave_out' }] }];
+  const { events, notes } = applyOverrides(evs, '02', '01', { '02-01': [
+    { year: 2007, main: 'Enhanced Fujita scale' }, { year: 1985, match: 'Ortega', kind: 'politics' }, { year: 1985, main: 'Daniel Ortega' },
+    { year: 1901, drop: true }, { year: 1999, drop: true }, { year: 2007, kind: 'weather' }] });
+  assert.equal(events.length, 3);
+  assert.equal(events[0].pages[0].title, 'Enhanced_Fujita_scale');
+  assert.equal(events[0].mainPageMovedFrom, 'National Weather Service');
+  assert.equal(kindOf(events[1]), 'politics');
+  assert.equal(events[2].pages[0].title, 'Something', 'two events that year and no match words: neither is touched');
+  assert.ok(notes.some(n => /2 events match/.test(n)) && notes.some(n => /1999: no event found/.test(n)) && notes.some(n => /"weather" is not a kind/.test(n)));
+  assert.equal(applyOverrides(evs, '03', '01', {}).events.length, 4, 'a day without overrides is unchanged');
+});
+
+test('newspapers: the NYT and Guardian search the name the papers printed, not only the Wikipedia title', () => {
+  const { queriesFor } = require('../nyt');
+  assert.deepEqual(queriesFor(['Grigori Rasputin'], 'Grigori Rasputin, adviser to the Tsarina, is murdered.', { person: true }), ['Grigori Rasputin', 'Rasputin', 'Tsarina']);
+  assert.deepEqual(queriesFor(['December 2013 Volgograd bombings'], 'A suicide bomber kills 18 at Volgograd-1 railway station in Russia.').slice(0, 2), ['December 2013 Volgograd bombings', 'Volgograd']);
+  assert.equal(queriesFor(['2020 Petrinja earthquake'], 'An earthquake strikes Croatia near Petrinja.')[1], 'Petrinja');
+  assert.ok(queriesFor(['Battle of the Bulge'], 'World War II: American troops hold Bastogne.').includes('Bastogne'));
+});
+
+test('newspapers: the Guardian keeps only articles about the event, from its own days, and only from 1999 on', async () => {
+  const { guardianFor } = require('../guardian');
+  const was = process.env.GUARDIAN_API_KEY; process.env.GUARDIAN_API_KEY = 'test';
+  const asked = [];
+  const get = async url => { asked.push(decodeURIComponent(url)); return { response: { results: [
+    { webUrl: 'https://g/1', webTitle: 'Volgograd station attack kills 16', webPublicationDate: '2013-12-29T12:00:00Z', fields: { trailText: 'Suicide bomber in Volgograd' } },
+    { webUrl: 'https://g/2', webTitle: 'Premier League roundup', webPublicationDate: '2013-12-29T12:00:00Z', fields: { trailText: 'Football' } }] } }; };
+  try {
+    const got = await guardianFor({ year: 2013, month: 12, day: 29, names: ['December 2013 Volgograd bombings'], text: 'A suicide bomber kills 16 at the Volgograd-1 railway station.' }, { get });
+    assert.deepEqual(got.map(x => x.url), ['https://g/1']);
+    assert.ok(asked[0].includes('from-date=2013-12-28') && asked[0].includes('to-date=2014-01-08'), 'the days around the event, not today');
+    assert.ok(asked.some(u => u.includes('"Volgograd"')), 'searched the name the papers used');
+    assert.deepEqual(await guardianFor({ year: 1972, month: 1, day: 30, names: ['Bloody Sunday'], text: 'x' }, { get }), []);
+  } finally { if (was === undefined) delete process.env.GUARDIAN_API_KEY; else process.env.GUARDIAN_API_KEY = was; }
+});

@@ -133,7 +133,7 @@ function renderApp() {
         </div>
         <h1 class="pable-wordmark">Pable</h1>
       </div>
-      <div class="pable-date-banner">This Day in History — ${monthName} ${day}${PREVIEW_DAY ? ' · preview' : ''}</div>
+      <div class="pable-date-banner">This Day in History — ${monthName} ${day}${AHEAD_DATE ? ' · built ahead' : PREVIEW_DAY ? ' · preview' : ''}</div>
       <div id="main-content"></div>
     </div>
   `;
@@ -141,9 +141,11 @@ function renderApp() {
 }
 
 // ─── PREVIEW DAYS (testing) ───────────────────────────────────────────
-// /?day=07-20 shows a day built ahead with POST /api/preview/build, instead of today
-const PREVIEW_DAY = ((new URLSearchParams(location.search).get('day') || '').match(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/) || [''])[0];
-const DAY_Q = PREVIEW_DAY ? `?day=${PREVIEW_DAY}` : '';
+// /?day=07-20 shows a day built with POST /api/preview/build, instead of today
+// /?date=2027-01-07 shows a day already built ahead for going live (see /api/ahead/status)
+const AHEAD_DATE = ((new URLSearchParams(location.search).get('date') || '').match(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/) || [''])[0];
+const PREVIEW_DAY = AHEAD_DATE ? AHEAD_DATE.slice(5) : ((new URLSearchParams(location.search).get('day') || '').match(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/) || [''])[0];
+const DAY_Q = AHEAD_DATE ? `?date=${AHEAD_DATE}` : PREVIEW_DAY ? `?day=${PREVIEW_DAY}` : '';
 window.PABLE_PREVIEW_DAY = PREVIEW_DAY;
 
 // ─── LOAD EVENTS ──────────────────────────────────────────────────────
